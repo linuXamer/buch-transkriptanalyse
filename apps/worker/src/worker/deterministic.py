@@ -116,3 +116,46 @@ def pruefe(
                 schon.add(schluessel)
 
     return {"ok": len(befunde) == 0, "anzahl": len(befunde), "befunde": befunde}
+
+
+def _praef_lesart(pass_b_json: dict[str, Any]) -> str:
+    """Praeferierte Lesart aus dem Pass-B-JSON, normalisiert auf 'a'/'b'/''.
+    Akzeptiert 'Lesart A', 'Lesart B' ... sowie nackte Angaben wie 'B'."""
+    plaus = pass_b_json.get("plausibilitaetspruefung", {})
+    wert = str(plaus.get("praefertierte_lesart", "") if isinstance(plaus, dict) else "").strip()
+    m = re.search(r"lesart\s*\**\s*([ab])\b", wert, re.IGNORECASE)
+    if not m:
+        m = re.fullmatch(r"\**\s*([ab])\s*\**\.?", wert, re.IGNORECASE)
+    return m.group(1).lower() if m else ""
+
+
+def _code_namen(pass_b_json: dict[str, Any]) -> set[str]:
+    """Normalisierte Code-Namen eines Pass-B-Ergebnisses."""
+    namen: set[str] = set()
+    for code in pass_b_json.get("codes", []) or []:
+        if isinstance(code, dict):
+            name = str(code.get("code", "")).strip().lower()
+            if name:
+                namen.add(name)
+    return namen
+
+
+def abgleich(
+    pass_b_erst: dict[str, Any],
+    pass_b_zweit: dict[str, Any],
+) -> dict[str, Any]:
+    """Deterministischer Abgleich Erstleser vs. Zweitleser (Zweitmeinung):
+    praeferierte Lesart und Code-Ueberlappung. Rein mengenbasiert, keine
+    semantische Aehnlichkeit: Code-Namen muessen wortgleich sein."""
+    praef_1 = _praef_lesart(pass_b_erst)
+    praef_2 = _praef_lesart(pass_b_zweit)
+    codes_1 = _code_namen(pass_b_erst)
+    codes_2 = _code_namen(pass_b_zweit)
+    return {
+        "praef_lesart_erst": praef_1,
+        "praef_lesart_zweit": praef_2,
+        "praef_uebereinstimmung": praef_1 != "" and praef_1 == praef_2,
+        "codes_gemeinsam": sorted(codes_1 & codes_2),
+        "codes_nur_erst": sorted(codes_1 - codes_2),
+        "codes_nur_zweit": sorted(codes_2 - codes_1),
+    }

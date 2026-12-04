@@ -22,6 +22,9 @@ Transkript (noScribe, korrigierte Arbeitsfassung)
   -> Pass A (LLM)     Deskription je Satz, temperaturarm, JSON-Mode
   -> deterministic.py Floskel-Blacklist + Zitat-Treue (Code, nie LLM)
   -> Pass B (LLM)     Interpretation/Abduktion, 2+ Alternativ-Lesarten
+  -> Zweitmeinung     (optional, parallel zu Pass B) unabhaengige zweite
+                      Lesung mit anderem Modell auf derselben Pass-A-Basis
+                      plus deterministischem Abgleich (Lesart/Codes)
   -> Pass C (LLM)     Kritik-Zweitinstanz; bei UEBERARBEITEN bis max_runden
                       Pass-B-Ueberarbeitung mit Kritik
   -> render.py        Markdown nach eingefrorener Vorlage
@@ -66,14 +69,23 @@ explizit entgegen (siehe unten).
 | `fallmemo` | bool | true | sequenzuebergreifendes Fallmemo am Ende |
 | `dry_run` | bool | false | Praeprozessor + Rendering ohne LLM-Aufrufe |
 | `max_runden` | int | 2 | 0-4 Pass-B-Ueberarbeitungsrunden bei UEBERARBEITEN |
+| `zweitmeinung` | bool | false | zweite unabhaengige Lesung je Sequenz (parallel zu Pass B) |
+| `model_zweit` | str | `zai-glm-5-3` | Modell der Zweitmeinung (GLM 5.3; beliebige Plattform-Modell-ID) |
 
 Ausgabe: `gesamturteile` je Sequenz, `markdown` (Gesamtdokument nach Vorlage)
 und `sequenzen_json` (alle Pass-Ergebnisse fuer die Ablage).
 
+Zweitmeinung-Logik: Der Zweitleser bekommt dieselbe Pass-A-Basis und den
+identischen eingefrorenen Pass-B-Prompt (nur das Modell unterscheidet sich,
+ohne JSON-Mode, dafuer robuste JSON-Extraktion). Er nimmt nicht an den
+Ueberarbeitungsrunden und nicht am Fallmemo teil; der Abgleich
+(praeferierte Lesart, gemeinsame/exclusive Codes) ist deterministisch
+(kein LLM) und wird im Markdown je Sequenz dokumentiert.
+
 ## Lokale Entwicklung
 
 ```bash
-python3 -m unittest discover tests   # 33 Tests, nur stdlib
+python3 -m unittest discover tests   # 44 Tests, nur stdlib
 ```
 
 Der Workflow selbst braucht das mistralai-SDK (online), die Module

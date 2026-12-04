@@ -7,6 +7,7 @@ import unittest
 sys.path.insert(0, "apps/worker/src")
 
 from worker.deterministic import (  # noqa: E402
+    abgleich,
     floskel_scan,
     pruefe,
     zitat_check,
@@ -113,6 +114,63 @@ class TestPruefe(unittest.TestCase):
         ergebnis = pruefe(PASS_A_FLOSKEL, SEQ_TEXT)
         schluessel = [(b["satz_id"], b["feld"], b["fundstelle"]) for b in ergebnis["befunde"]]
         self.assertEqual(len(schluessel), len(set(schluessel)))
+
+
+PASS_B_ERST = {
+    "plausibilitaetspruefung": {
+        "praefertierte_lesart": "Lesart B",
+        "begruendung": "erklaert die Abtoenung",
+    },
+    "codes": [
+        {"code": "Passivierter Erfolg", "definition": "x", "belege": ["S001"]},
+        {"code": "Nur Beim Erstleser", "definition": "x", "belege": ["S001"]},
+    ],
+}
+
+PASS_B_ZWEIT_GLEICH = {
+    "plausibilitaetspruefung": {
+        "praefertierte_lesart": "B",
+        "begruendung": "andere Begruendung, gleiche Wahl",
+    },
+    "codes": [
+        {"code": "passivierter Erfolg", "definition": "x", "belege": ["S001"]},
+    ],
+}
+
+PASS_B_ZWEIT_ANDERS = {
+    "plausibilitaetspruefung": {
+        "praefertierte_lesart": "Lesart A",
+        "begruendung": "andere Gewichtung",
+    },
+    "codes": [
+        {"code": "Ganz anderer Code", "definition": "x", "belege": ["S001"]},
+    ],
+}
+
+
+class TestAbgleich(unittest.TestCase):
+    def test_uebereinstimmung_der_lesart(self):
+        erg = abgleich(PASS_B_ERST, PASS_B_ZWEIT_GLEICH)
+        self.assertEqual(erg["praef_lesart_erst"], "b")
+        self.assertEqual(erg["praef_lesart_zweit"], "b")
+        self.assertTrue(erg["praef_uebereinstimmung"])
+        self.assertEqual(erg["codes_gemeinsam"], ["passivierter erfolg"])
+        self.assertEqual(erg["codes_nur_erst"], ["nur beim erstleser"])
+        self.assertEqual(erg["codes_nur_zweit"], [])
+
+    def test_abweichung_der_lesart(self):
+        erg = abgleich(PASS_B_ERST, PASS_B_ZWEIT_ANDERS)
+        self.assertEqual(erg["praef_lesart_erst"], "b")
+        self.assertEqual(erg["praef_lesart_zweit"], "a")
+        self.assertFalse(erg["praef_uebereinstimmung"])
+        self.assertEqual(erg["codes_gemeinsam"], [])
+        self.assertEqual(erg["codes_nur_zweit"], ["ganz anderer code"])
+
+    def test_fehlende_praeferenz_zahlt_nicht_als_uebereinstimmung(self):
+        ohne = {"plausibilitaetspruefung": {"praefertierte_lesart": ""}, "codes": []}
+        erg = abgleich(PASS_B_ERST, ohne)
+        self.assertEqual(erg["praef_lesart_zweit"], "")
+        self.assertFalse(erg["praef_uebereinstimmung"])
 
 
 if __name__ == "__main__":

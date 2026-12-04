@@ -3,7 +3,9 @@
 Ablauf je Sequenz: Praeprozessor -> Pass A (je Satz, temperaturarm) ->
 Pass B (Interpretation/Abduktion) -> deterministische Pruefung (Code) ->
 Pass C (Kritik-Zweitinstanz) -> ggf. Ueberarbeitungsrunden (max_runden) ->
-Markdown-Rendering. Am Ende optional Fallmemo (Fallhoehe).
+Markdown-Rendering. Optional parallel zu Pass B: Zweitmeinung mit anderem
+Modell auf derselben Pass-A-Basis (gleicher eingefrorener Pass-B-Prompt)
+plus deterministischem Abgleich. Am Ende optional Fallmemo (Fallhoehe).
 """
 
 from __future__ import annotations
@@ -40,6 +42,8 @@ class KruseInput(BaseModel):
     fallmemo: bool = True
     dry_run: bool = False
     max_runden: int = 2
+    zweitmeinung: bool = False
+    model_zweit: str = "zai-glm-5-3"
 
 
 def _ist_ueberarbeiten(pass_c: dict[str, Any]) -> bool:
@@ -92,10 +96,14 @@ async def pass_b_activity(
     pass_a_json: dict[str, Any],
     model: str,
     pass_c_json: Optional[dict[str, Any]] = None,
+    response_format_json: bool = True,
     client=Depends(get_mistral_client),
 ) -> dict[str, Any]:
     """Pass B: Interpretation/Abduktion. Bei Ueberarbeitungsrunden wird
-    die Pass-C-Kritik mitgegeben, damit gezielt korrigiert wird."""
+    die Pass-C-Kritik mitgegeben, damit gezielt korrigiert wird. Der
+    JSON-Mode ist abschaltbar: nicht jedes Modell der Plattform (z. B.
+    die Zweitmeinung) unterstuetzt response_format; ohne ihn faengt
+    text_utils.extract_json() das JSON aus der Freitextantwort."""
     system = text_utils.fuelle(
         prompts.SYSTEM_BASIS,
         int_id=int_id,
@@ -111,15 +119,17 @@ async def pass_b_activity(
         nutzer += "\n\nPASS-C-KRITIK (zu beruecksichtigen)\n" + json.dumps(
             pass_c_json, ensure_ascii=False
         )
-    antwort = await client.chat.complete_async(
-        model=model,
-        messages=[
+    anfrage: dict[str, Any] = {
+        "model": model,
+        "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": nutzer},
         ],
-        temperature=TEMP_PASS_B,
-        response_format={"type": "json_object"},
-    )
+        "temperature": TEMP_PASS_B,
+    }
+    if response_format_json:
+        anfrage["response_format"] = {"type": "json_object"}
+    antwort = await client.chat.complete_async(**anfrage)
     return text_utils.extract_json(antwort.choices[0].message.content)
 
 
@@ -235,13 +245,37 @@ class KruseFeinanalyseWorkflow:
             ergebnis["det"] = det
 
             # Pass B (bei Floskel-Befunden wird die Kritik im Prompt sichtbar).
-            pass_b = await pass_b_activity(
-                int_id=input.int_id,
-                seq=seq,
-                pass_a_json=pass_a,
-                model=input.model_pass_b,
-                pass_c_json={"befunde": det["befunde"]} if not det["ok"] else None,
-            )
+            # Optional parallel: Zweitmeinung, dieselbe Pass-A-Basis, derselbe
+            # eingefrorene Pass-B-Prompt, anderes Modell, ohne JSON-Mode und
+            # ohne Ueberarbeitungsrunden (unabhaengige zweite Lesung).
+            korrektur = {"befunde": det["befunde"]} if not det["ok"] else None
+            if input.zweitmeinung:
+                pass_b, pass_b_zweit = await asyncio.gather(
+                    pass_b_activity(
+                        int_id=input.int_id,
+                        seq=seq,
+                        pass_a_json=pass_a,
+                        model=input.model_pass_b,
+                        pass_c_json=korrektur,
+                    ),
+                    pass_b_activity(
+                        int_id=input.int_id,
+                        seq=seq,
+                        pass_a_json=pass_a,
+                        model=input.model_zweit,
+                        pass_c_json=korrektur,
+                        response_format_json=False,
+                    ),
+                )
+            else:
+                pass_b = await pass_b_activity(
+                    int_id=input.int_id,
+                    seq=seq,
+                    pass_a_json=pass_a,
+                    model=input.model_pass_b,
+                    pass_c_json=korrektur,
+                )
+                pass_b_zweit = None
             ergebnis["pass_b"] = pass_b
 
             # Pass C + Ueberarbeitungsrunden.
@@ -277,6 +311,9 @@ class KruseFeinanalyseWorkflow:
             ergebnis["pass_b"] = pass_b
             ergebnis["pass_c"] = pass_c
             ergebnis["runden"] = runde
+            if pass_b_zweit is not None:
+                ergebnis["pass_b_zweit"] = pass_b_zweit
+                ergebnis["abgleich"] = deterministic.abgleich(pass_b, pass_b_zweit)
             return ergebnis
 
         # Sequenzen parallel analysieren (Doku erlaubt asyncio.gather ueber Activities).
@@ -297,6 +334,9 @@ class KruseFeinanalyseWorkflow:
                     det=erg.get("det"),
                     satz_spanne=erg["satz_spanne"],
                     zeit_spanne=f"{erg['start_zeit']}-{erg['end_zeit']}",
+                    pass_b_zweit=erg.get("pass_b_zweit"),
+                    zweit_modell=input.model_zweit if input.zweitmeinung else "",
+                    abgleich=erg.get("abgleich"),
                 )
             )
             gesamturteile.append(

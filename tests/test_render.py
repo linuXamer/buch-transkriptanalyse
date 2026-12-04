@@ -112,6 +112,52 @@ class TestRenderSequenz(unittest.TestCase):
         self.assertIn("FLOSKEL", md)
 
 
+class TestZweitmeinung(unittest.TestCase):
+    def test_sektion_und_abgleich(self):
+        pass_b_zweit = {
+            "alternativ_lesarten": [
+                {"name": "Lesart A", "formulierung": "Reichweite als Dienst",
+                 "belege": ["S001"], "gegenbelege": []},
+            ],
+            "plausibilitaetspruefung": {
+                "praefertierte_lesart": "A",
+                "begruendung": "weitere Belege",
+                "erklommene_widersprueche": "",
+            },
+            "codes": [
+                {"code": "Passivierter Erfolg", "definition": "x", "belege": ["S001"]},
+                {"code": "Zweitleser-Code", "definition": "y", "belege": []},
+            ],
+        }
+        ab = {
+            "praef_lesart_erst": "b",
+            "praef_lesart_zweit": "a",
+            "praef_uebereinstimmung": False,
+            "codes_gemeinsam": ["passivierter erfolg"],
+            "codes_nur_erst": [],
+            "codes_nur_zweit": ["zweitleser-code"],
+        }
+        md = render_sequenz(
+            1, PASS_A, PASS_B, PASS_C, None,
+            pass_b_zweit=pass_b_zweit,
+            zweit_modell="zai-glm-5-3",
+            abgleich=ab,
+        )
+        self.assertIn("### Zweitmeinung (zai-glm-5-3)", md)
+        self.assertIn("Kein Bestandteil der", md)
+        self.assertIn("ABWEICHUNG", md)
+        self.assertIn('vs. Zweitleser "Lesart a"', md)
+        self.assertIn("Gemeinsame Codes: passivierter erfolg", md)
+        self.assertIn("Nur Zweitleser: zweitleser-code", md)
+        # Reihenfolge: Zweitmeinung vor der Pruefung
+        self.assertLess(md.index("### Zweitmeinung"), md.index("### Pruefung (Pass C)"))
+
+    def test_ohne_zweitmeinung_keine_sektion(self):
+        md = render_sequenz(1, PASS_A, PASS_B, PASS_C, None)
+        self.assertNotIn("Zweitmeinung", md)
+        self.assertNotIn("Abgleich", md)
+
+
 class TestFallmemoDokument(unittest.TestCase):
     def test_fallmemo(self):
         md = render_fallmemo("kenth", "Zentrale Lesart: Legitimationsarbeit.")

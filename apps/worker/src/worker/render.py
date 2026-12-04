@@ -59,6 +59,9 @@ def render_sequenz(
     det: dict[str, Any] | None,
     satz_spanne: str = "",
     zeit_spanne: str = "",
+    pass_b_zweit: dict[str, Any] | None = None,
+    zweit_modell: str = "",
+    abgleich: dict[str, Any] | None = None,
 ) -> str:
     """Rendert das Markdown-Dokument fuer eine Sequenz nach Vorlage 1.0."""
     saetze = pass_a.get("saetze", [])
@@ -127,6 +130,57 @@ def render_sequenz(
             f"{_zelle(', '.join(code.get('belege', []) or []))} |"
         )
     teile.append("")
+
+    # Zweitmeinung (optional): unabhaengige zweite Lesung
+    if pass_b_zweit:
+        titel = "### Zweitmeinung"
+        if zweit_modell:
+            titel += f" ({zweit_modell})"
+        teile.append(titel)
+        teile.append("")
+        teile.append(
+            "_Unabhaengige zweite Lesung derselben Pass-A-Basis mit demselben "
+            "eingefrorenen Pass-B-Prompt, anderes Modell. Kein Bestandteil der "
+            "Fallmemo-Logik, keine Ueberarbeitungsrunden._"
+        )
+        teile.append("")
+        zweit_lesarten = _lesarten(pass_b_zweit)
+        if zweit_lesarten:
+            teile.append(zweit_lesarten)
+            teile.append("")
+        zweit_codes = pass_b_zweit.get("codes", []) or []
+        if zweit_codes:
+            teile.append("| Code | Definition | Belege |")
+            teile.append("| --- | --- | --- |")
+            for code in zweit_codes:
+                teile.append(
+                    f"| {_zelle(code.get('code', ''))} | {_zelle(code.get('definition', ''))} | "
+                    f"{_zelle(', '.join(code.get('belege', []) or []))} |"
+                )
+            teile.append("")
+        if abgleich:
+            wert1 = abgleich.get("praef_lesart_erst", "") or "?"
+            wert2 = abgleich.get("praef_lesart_zweit", "") or "?"
+            if abgleich.get("praef_uebereinstimmung"):
+                befund = "UEBEREINSTIMMUNG"
+            elif not abgleich.get("praef_lesart_zweit", ""):
+                befund = "ZWEITLESER OHNE PRAEFERENZ"
+            else:
+                befund = "ABWEICHUNG"
+            teile.append(
+                f"**Abgleich (deterministisch):** Praeferierte Lesart Erstleser "
+                f"\"Lesart {wert1}\" vs. Zweitleser \"Lesart {wert2}\" -> {befund}."
+            )
+            gemeinsam = abgleich.get("codes_gemeinsam", []) or []
+            nur_eins = abgleich.get("codes_nur_erst", []) or []
+            nur_zwei = abgleich.get("codes_nur_zweit", []) or []
+            if gemeinsam:
+                teile.append(f"- Gemeinsame Codes: {', '.join(gemeinsam)}")
+            if nur_eins:
+                teile.append(f"- Nur Erstleser: {', '.join(nur_eins)}")
+            if nur_zwei:
+                teile.append(f"- Nur Zweitleser: {', '.join(nur_zwei)}")
+            teile.append("")
 
     # Pruefung (Pass C)
     teile.append("### Pruefung (Pass C)")
