@@ -131,6 +131,42 @@ class TestPruefe(unittest.TestCase):
         self.assertIn("FLOSKEL", typen)
         self.assertIn("ZITAT", typen)
 
+    def test_variationsprobe_wird_nicht_zitatgeprueft(self):
+        """Regression (Volllauf kenth): Die Variationsprobe schlaegt per
+        Definition Alternativformulierungen vor; ihre Zitate duerfen vom
+        Original abweichen und sind kein ZITAT-Befund."""
+        pass_a = {
+            "saetze": [
+                {
+                    "satz_id": "S001",
+                    "semantik": {"wortfelder": "Reichweite, Anker: 'ausnutzen'"},
+                    "variationsprobe": 'Haette auch "Du bist ueberall im Netz präsent" gesagt werden koennen.',
+                }
+            ]
+        }
+        self.assertEqual(zitat_check(pass_a, SEQ_TEXT), [])
+        ergebnis = pruefe(pass_a, SEQ_TEXT)
+        self.assertTrue(ergebnis["ok"])
+        self.assertEqual(ergebnis["anzahl"], 0)
+
+    def test_variationsprobe_floskel_bleibt_erkannt(self):
+        """Der Skip gilt nur fuer den Zitat-Check: Blacklist-Vokabular in
+        der Variationsprobe bleibt ein FLOSKEL-Befund."""
+        pass_a = {
+            "saetze": [
+                {
+                    "satz_id": "S001",
+                    "variationsprobe": "Haette auch 'das ist ein Beweis seiner Legitimation' gesagt werden koennen.",
+                }
+            ]
+        }
+        befunde = floskel_scan(pass_a)
+        fundstellen = {b["fundstelle"] for b in befunde}
+        self.assertIn("beweis", fundstellen)
+        self.assertIn("legitimation", fundstellen)
+        for b in befunde:
+            self.assertEqual(b["feld"], "variationsprobe")
+
     def test_keine_doppelten_kontaminationen(self):
         ergebnis = pruefe(PASS_A_FLOSKEL, SEQ_TEXT)
         schluessel = [(b["satz_id"], b["feld"], b["fundstelle"]) for b in ergebnis["befunde"]]

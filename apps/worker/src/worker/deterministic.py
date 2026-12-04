@@ -79,6 +79,14 @@ def zitat_check(pass_a_json: dict[str, Any], sequenz_text: str) -> list[dict[str
     for eintrag in _saetze_als_liste(pass_a_json):
         satz_id = eintrag.get("satz_id", "unbekannt")
         for feldname, wert in _textfelder(eintrag):
+            # Die Variationsprobe schlaegt per Definition alternative
+            # Formulierungen vor ("Haette auch X gesagt werden koennen");
+            # ihre Zitate duerfen vom Original abweichen. Nur Anker-Zitate
+            # in den Deskriptionsfeldern muessen wortwoertlich im Text
+            # stehen. (Volllauf kenth: 74 von 98 ZITAT-Befunden waren
+            # dieser Kategorienfehler.)
+            if feldname.split(".")[0] == "variationsprobe":
+                continue
             for zitat in extrahiere_zitate(wert):
                 if _normalisiere(zitat) not in kanon:
                     befunde.append(
