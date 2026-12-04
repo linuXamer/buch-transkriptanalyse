@@ -8,25 +8,46 @@ sys.path.insert(0, "apps/worker/src")
 from worker.text_utils import extract_json, fuelle, nachricht_inhalt  # noqa: E402
 
 
+class TextChunk:
+    """Nachbau des SDK-TextChunk (type 'text')."""
+
+    def __init__(self, text: str):
+        self.type = "text"
+        self.text = text
+
+
+class ThinkChunk:
+    """Nachbau des SDK-ThinkChunk (type 'thinking')."""
+
+    def __init__(self, thinking: list):
+        self.type = "thinking"
+        self.thinking = thinking
+
+
 class TestNachrichtInhalt(unittest.TestCase):
     def test_string_durchgereicht(self):
         self.assertEqual(nachricht_inhalt("abc"), "abc")
 
-    def test_content_block_liste(self):
-        self.assertEqual(
-            nachricht_inhalt([{"type": "text", "text": "a"}, {"text": "b"}]),
-            "ab",
-        )
+    def test_reasoning_antwort(self):
+        """Denkspur wird verworfen, nur der Antwort-Text bleibt."""
+        content = [
+            ThinkChunk([TextChunk("Ich ueberlege...")]),
+            TextChunk('{"a": 1}'),
+        ]
+        self.assertEqual(nachricht_inhalt(content), '{"a": 1}')
+
+    def test_dict_chunks(self):
+        content = [
+            {"type": "thinking", "thinking": [{"type": "text", "text": "Denkspur"}]},
+            {"type": "text", "text": "Antwort"},
+        ]
+        self.assertEqual(nachricht_inhalt(content), "Antwort")
 
     def test_string_liste(self):
         self.assertEqual(nachricht_inhalt(["a", "b"]), "ab")
 
     def test_none(self):
         self.assertEqual(nachricht_inhalt(None), "")
-
-    def test_extract_json_mit_liste(self):
-        text = [{"text": '{"a": '}, {"text": "1}"}]
-        self.assertEqual(extract_json(text), {"a": 1})
 
 
 class TestExtractJson(unittest.TestCase):
@@ -44,6 +65,15 @@ class TestExtractJson(unittest.TestCase):
     def test_ohne_json(self):
         with self.assertRaises(ValueError):
             extract_json("Kein JSON hier.")
+
+    def test_mit_chunk_liste(self):
+        """JSON verteilt ueber zwei Text-Chunks."""
+        content = [
+            ThinkChunk([TextChunk("Denkspur mit Beispiel: {'bogus': 1}")]),
+            TextChunk('{"a": '),
+            TextChunk("1}"),
+        ]
+        self.assertEqual(extract_json(content), {"a": 1})
 
 
 class TestFuelle(unittest.TestCase):

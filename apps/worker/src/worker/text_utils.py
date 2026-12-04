@@ -1,5 +1,7 @@
-"""SDK-freie Hilfsfunktionen: JSON-Extraktion aus LLM-Antworten und
-Platzhalter-Fuellung. Ohne mistralai-Import, damit unit-testbar."""
+"""SDK-freie Hilfsfunktionen: Normalisierung von Chat-Antworten (Reasoning-
+Modelle liefern Listen aus Think-/Text-Chunks), JSON-Extraktion aus
+LLM-Antworten und Platzhalter-Fuellung. Ohne mistralai-Import, damit
+unit-testbar."""
 
 from __future__ import annotations
 
@@ -7,22 +9,35 @@ import json
 from typing import Any
 
 
+def _text_aus_chunk(chunk: Any) -> str:
+    """Extrahiert den Antwort-Text aus einem Content-Chunk.
+    Denkspuren (ThinkChunk / type 'thinking') werden uebersprungen: sie sind
+    keine Antwort und wuerden die JSON-Extraktion vergiften."""
+    if isinstance(chunk, str):
+        return chunk
+    if isinstance(chunk, dict):
+        typ = chunk.get("type")
+        if typ == "thinking" or "thinking" in chunk and "text" not in chunk:
+            return ""
+        text = chunk.get("text")
+        return text if isinstance(text, str) else ""
+    # Objekt-Formen (z. B. TextChunk/ThinkChunk des SDK): Attribute pruefen.
+    hat_thinking = getattr(chunk, "thinking", None) is not None
+    text = getattr(chunk, "text", None)
+    if isinstance(text, str) and not hat_thinking:
+        return text
+    return ""
+
+
 def nachricht_inhalt(content: Any) -> str:
     """Normalisiert den Inhalt einer Mistral-Chat-Antwort: content kann ein
-    String oder eine Liste von Content-Bloecken sein."""
+    String sein (Nicht-Reasoning-Modelle) oder eine Liste von Chunks
+    (Reasoning-Modelle: ThinkChunk + TextChunk). Zurueck kommt nur der
+    Antwort-Text ohne Denkspur."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        teile: list[str] = []
-        for teil in content:
-            if isinstance(teil, str):
-                teile.append(teil)
-            elif isinstance(teil, dict):
-                text = teil.get("text")
-                if not isinstance(text, str):
-                    text = teil.get("content")
-                teile.append(text if isinstance(text, str) else "")
-        return "".join(teile)
+        return "".join(_text_aus_chunk(c) for c in content)
     return "" if content is None else str(content)
 
 
