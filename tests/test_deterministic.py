@@ -149,6 +149,29 @@ class TestPruefe(unittest.TestCase):
         self.assertTrue(ergebnis["ok"])
         self.assertEqual(ergebnis["anzahl"], 0)
 
+    def test_umlaut_transliteration_im_zitat(self):
+        """Regression (Pilot fix+large): Umlaut vs. ae/oe/ue ist dieselbe
+        Wortform; der Anker darf nicht als ZITAT-Befund gezaehlt werden."""
+        pass_a = {
+            "saetze": [
+                {
+                    "satz_id": "S001",
+                    "semantik": {"wortfelder": 'Anker: "laeuft es verkehrt"'},
+                }
+            ]
+        }
+        text = "S001 (S00, 00:00:34): Weil so wie es im Moment läuft, läuft es verkehrt."
+        self.assertEqual(zitat_check(pass_a, text), [])
+        # Echte Abweichung bleibt erkannt
+        pass_a_falsch = {
+            "saetze": [
+                {"satz_id": "S001", "semantik": {"wortfelder": 'Anker: "rennt es schief"'}}
+            ]
+        }
+        befunde = zitat_check(pass_a_falsch, text)
+        self.assertEqual(len(befunde), 1)
+        self.assertEqual(befunde[0]["typ"], "ZITAT")
+
     def test_variationsprobe_floskel_bleibt_erkannt(self):
         """Der Skip gilt nur fuer den Zitat-Check: Blacklist-Vokabular in
         der Variationsprobe bleibt ein FLOSKEL-Befund."""

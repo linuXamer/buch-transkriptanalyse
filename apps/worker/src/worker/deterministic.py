@@ -21,7 +21,22 @@ _ZITAT_RE = re.compile(r"»([^\n«»]+)«|„([^“\n]+)“|\"([^\n\"]+)\"|«([^
 
 
 def _normalisiere(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
+    """Kanonisierung fuer den Zitat-Vergleich: Whitespace und Umlaut-
+    Schreibweise. Der eingefrorene Prompt ist transliteriert geschrieben
+    (ae/oe/ue); manche Modelle uebernehmen diese Orthographie in ihre
+    Anker-Zitate ('laeuft'), das Transkript schreibt Umlaute ('laeuft').
+    Kanonisiert wird nur in Richtung Umlaut -> Transliteration, nie
+    umgekehrt (sonst wuerde echtes 'ue' wie in 'Bauer' verfaelscht)."""
+    t = re.sub(r"\s+", " ", text).strip()
+    return (
+        t.replace("Ä", "Ae")
+        .replace("Ö", "Oe")
+        .replace("Ü", "Ue")
+        .replace("ä", "ae")
+        .replace("ö", "oe")
+        .replace("ü", "ue")
+        .replace("ß", "ss")
+    )
 
 
 def _textfelder(obj: Any, praefix: str = "") -> Iterator[tuple[str, str]]:
