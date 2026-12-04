@@ -265,7 +265,7 @@ async def pass_r_activity(
     det_json: Optional[dict[str, Any]] = None,
     client=Depends(get_mistral_client),
 ) -> dict[str, Any]:
-    """Pass R (Version R0.1): rein formale Redaktion der Pass-A-
+    """Pass R (Version R0.2): rein formale Redaktion der Pass-A-
     Deskriptionstabelle einer abgeschlossenen Sequenzanalyse. Die
     eingefrorenen Prompts Version 1.0 (Pass A/B/C) werden nicht
     angefasst; Pass R ist ein nachgeordneter Redaktionsschritt mit
@@ -335,7 +335,7 @@ class KruseFeinanalyseWorkflow:
         if input.satz_offset < 0 or input.seq_offset < 0:
             raise ValueError("satz_offset und seq_offset muessen >= 0 sein")
 
-        # 0b. Redaktionsmodus (Pass R, Version R0.1): rein formale
+        # 0b. Redaktionsmodus (Pass R, Version R0.2): rein formale
         # Nachredaktion der Pass-A-Deskriptionstabelle bereits abgeschlossener
         # Sequenzanalysen. Kein neuer Analyselauf: Pass A/B/C werden nicht
         # aufgerufen; die redigierte Tabelle wird deterministisch geprueft

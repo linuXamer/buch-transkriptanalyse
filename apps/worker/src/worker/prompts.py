@@ -351,7 +351,7 @@ je Sequenz: verstaerkt / erweitert / widerlegt, mit IDs
 """
 
 # ---------------------------------------------------------------------------
-# Pass R (Redaktion), Version R0.1 (04. Dezember 2026, Michael Malina).
+# Pass R (Redaktion), Version R0.2 (04. Dezember 2026, Michael Malina).
 # NEU und bewusst getrennt von den eingefrorenen Prompts Version 1.0:
 # Pass A/B/C bleiben unangetastet; Pass R ist ein nachgeordneter, rein
 # formaler Redaktionsschritt ueber deren Ergebnissen. Platzhalter:
@@ -378,7 +378,11 @@ REGELN
 3. Zitate exakt aus der SEQUENZ uebernehmen, mit den Umlauten des
    Transkripts, ohne Paraphrasen in Anfuehrungszeichen. Ellipsen-Zitate
    ("Gestern ... bestellt") sind erlaubt, jedes Fragment muss aber
-   wortwoertlich in der Sequenz vorkommen.
+   wortwoertlich in der Sequenz vorkommen. Auch offensichtliche
+   Schreibfehler der automatischen Verschriftung (ASR, z. B. "ernähst"
+   statt "ernährst") werden im Zitat exakt uebernommen und NICHT
+   verbessert: das Zitat muss zeichenweise in der SEQUENZ stehen.
+   Korrekturen des Materials sind verboten.
 4. Deutungsvokabular (Beweis, Legitimation, Distinktion, Inszenierung,
    Agency, Kapital, Ressource, performen) darf in den Deskriptionsfeldern
    nicht vorkommen. Beschreibe stattdessen die beobachtbare Form mit den
@@ -436,7 +440,7 @@ Feld-Schluesseln wie im Schema. Alle Deskriptionsfelder mit woertlichen
 Ankern (Zitat plus Satz-ID) versehen.
 """
 
-# Pass R, Korrekturrunde (Version R0.1): wird an REDAKTION_PROMPT angehaengt,
+# Pass R, Korrekturrunde (Version R0.2): wird an REDAKTION_PROMPT angehaengt,
 # wenn die deterministische Pruefung nach einer Redaktionsrunde noch Befunde
 # liefert. Platzhalter: {{ det_json }}.
 
@@ -451,7 +455,9 @@ auf. Dabei gilt unerbittlich:
   andere Konjugation oder Beugung, keine Auslassung innerhalb des
   Zitats ohne Auslassungsmarkierung (...), keine Woerter, die nicht in der
   SEQUENZ vorkommen. Pruefe jedes Zitat gegen die SEQUENZ, bevor du es
-  ausgibst.
+  ausgibst. Auch offensichtliche ASR-Schreibfehler der Verschriftung
+  (z. B. "ernähst" statt "ernährst") gehoeren zum Wortlaut der SEQUENZ:
+  im Zitat exakt uebernehmen, niemals verbessern.
 - Zitiere im Zweifel kuerzer (ein Wort oder eine kurze Wendung reicht als
   Anker), niemals laenger oder umformuliert.
 - Blacklist-Vokabular (Beweis, Legitimation, Distinktion, Inszenierung

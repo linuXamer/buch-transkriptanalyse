@@ -239,7 +239,7 @@ def serialisierbar(obj: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Pass R (Redaktion), Version R0.1: Bausteine fuer die redigierte Fassung.
+# Pass R (Redaktion), Version R0.2: Bausteine fuer die redigierte Fassung.
 # render_sequenz() (Vorlage 1.0) bleibt unangetastet; die Tabelle wird hier
 # identisch nachgebaut, damit die Redaktion denselben Zeichensatz erzeugt.
 # ---------------------------------------------------------------------------
@@ -326,7 +326,7 @@ def render_redaktion_anhang(
     zeilen.append("")
     zeilen.append(
         "_Formale Redaktion der Pass-A-Deskriptionstabelle (Pass R, "
-        "Version R0.1). Alle weiteren Abschnitte unverändert; die "
+        "Version R0.2). Alle weiteren Abschnitte unverändert; die "
         "Interpretation (Tiefenanalyse, Lesarten, Sinnstruktur, Codes) "
         "wurde nicht angetastet._"
     )
@@ -381,7 +381,7 @@ def render_redaktion_dokument(
     teile = [f"# Redigierte Feinanalyse {int_id} (Kruse, Pass R)", ""]
     teile.append(
         "_Prompt Version 1.0 (eingefroren) fuer Pass A/B/C. Pass R "
-        "(Version R0.1): ausschliesslich formale Redaktion der "
+        "(Version R0.2): ausschliesslich formale Redaktion der "
         "Pass-A-Deskriptionen mit anschliessender deterministischer "
         "Pruefung. Interpretation unverändert._"
     )
