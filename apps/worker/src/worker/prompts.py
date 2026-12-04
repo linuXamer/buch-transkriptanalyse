@@ -351,7 +351,7 @@ je Sequenz: verstaerkt / erweitert / widerlegt, mit IDs
 """
 
 # ---------------------------------------------------------------------------
-# Pass R (Redaktion), Version R0.3 (04. Dezember 2026, Michael Malina).
+# Pass R (Redaktion), Version R0.4 (04. Dezember 2026, Michael Malina).
 # NEU und bewusst getrennt von den eingefrorenen Prompts Version 1.0:
 # Pass A/B/C bleiben unangetastet; Pass R ist ein nachgeordneter, rein
 # formaler Redaktionsschritt ueber deren Ergebnissen. Platzhalter:
@@ -360,6 +360,9 @@ je Sequenz: verstaerkt / erweitert / widerlegt, mit IDs
 # Euphemisierung, z. B. "geile" bleibt "geile") und Regel fuer
 # degenerierte Selbstkorrektur-Artefakte der Vorlage (Fall Seq 34:
 # "vile"/"viele"-Schleife statt korrektem Wortlaut-Zitat).
+# R0.4: Keine editorialen Markierungen ([ASR?: ...]) in Zitaten;
+# Woerter ohne Vorkommen in der Sequenz duerfen nie in Anfuehrungs-
+# zeichen stehen; Abbruchswiederholungen exakt zitieren.
 # ---------------------------------------------------------------------------
 
 REDAKTION_PROMPT = """AUFGABE
@@ -392,7 +395,14 @@ REGELN
    paraphrasieren, nicht auslassen. Enthaelt die Vorlage ein falsches
    oder verstuemmeltes Zitat (z. B. "vile" statt des tatsaechlichen
    Wortlauts), setze das korrekte wortwoertliche Zitat aus der
-   SEQUENZ ein.
+   SEQUENZ ein. Zitate enthalten keinerlei editoriale Markierungen
+   der Analyse (z. B. [ASR?: ...]): solche Markierungen sind kein
+   Transkriptwortlaut; zitiere stattdessen das rohe Wort der
+   SEQUENZ. Woerter, die nirgends in der Sequenz vorkommen, stehen
+   nie in Anfuehrungszeichen. Wiederholungen, Abbrueche und
+   Versprecher im Material sind Teil des Wortlauts und werden
+   exakt so zitiert, auch wenn das Zitat dadurch ungewoehnlich
+   klingt (keine Glaettung, kein eingefuegtes Wort).
 4. Deutungsvokabular (Beweis, Legitimation, Distinktion, Inszenierung,
    Agency, Kapital, Ressource, performen) darf in den Deskriptionsfeldern
    nicht vorkommen. Beschreibe stattdessen die beobachtbare Form mit den
@@ -456,7 +466,7 @@ Feld-Schluesseln wie im Schema. Alle Deskriptionsfelder mit woertlichen
 Ankern (Zitat plus Satz-ID) versehen.
 """
 
-# Pass R, Korrekturrunde (Version R0.3): wird an REDAKTION_PROMPT angehaengt,
+# Pass R, Korrekturrunde (Version R0.4): wird an REDAKTION_PROMPT angehaengt,
 # wenn die deterministische Pruefung nach einer Redaktionsrunde noch Befunde
 # liefert. Platzhalter: {{ det_json }}.
 
@@ -478,6 +488,19 @@ auf. Dabei gilt unerbittlich:
   stehen; jede Euphemisierung ("viele" statt "geile") ist ein
   ZITAT-Befund. Ein falsches Zitat der Vorlage wird durch das
   korrekte Zitat aus der SEQUENZ ersetzt.
+- Enthaelt das zitierte Zitat eine editoriale Markierung wie
+  [ASR?: ...], ist das Zitat falsch: die Markierung gehoert nicht
+  zum Wortlaut. Zitiere das rohe Wort der SEQUENZ (auch wenn die
+  Vorlage die Markierung enthaelt).
+- Ist ein zitiertes Wort in der SEQUENZ nirgends zu finden
+  (z. B. paraphrasierende Begriffe wie "Gedankengang"), ersetze
+  das Zitat durch einen woertlichen Ausschnitt der SEQUENZ, der
+  die gleiche Beobachtung traegt. Nie ein Nicht-Material-Wort in
+  Anfuehrungszeichen setzen.
+- Redeabbrueche, Wiederholungen und Versprecher werden exakt
+  zitiert: jedes Fragment wortwoertlich, kein eingefuegtes oder
+  geglaettetes Wort (z. B. bei einem stockenden Satz: das
+  tatsaechliche Fragment ohne hinzuerfundene Woerter).
 - Zitiere im Zweifel kuerzer (ein Wort oder eine kurze Wendung reicht als
   Anker), niemals laenger oder umformuliert.
 - Blacklist-Vokabular (Beweis, Legitimation, Distinktion, Inszenierung
