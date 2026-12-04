@@ -1,0 +1,334 @@
+"""Workflow: Kruse-Feinanalyse (Version 1.0, Prompt eingefroren).
+
+Ablauf je Sequenz: Praeprozessor -> Pass A (je Satz, temperaturarm) ->
+Pass B (Interpretation/Abduktion) -> deterministische Pruefung (Code) ->
+Pass C (Kritik-Zweitinstanz) -> ggf. Ueberarbeitungsrunden (max_runden) ->
+Markdown-Rendering. Am Ende optional Fallmemo (Fallhoehe).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from datetime import timedelta
+from typing import Any, Optional
+
+import mistralai.workflows as workflows
+from mistralai.workflows import Depends
+from mistralai.workflows.client import get_mistral_client
+from pydantic import BaseModel
+
+from worker import deterministic, preprocess, prompts, render, text_utils
+
+logger = logging.getLogger("kruse-feinanalyse")
+
+TEMP_PASS_A = 0.1
+TEMP_PASS_B = 0.5
+TEMP_PASS_C = 0.2
+TEMP_FALLMEMO = 0.4
+
+
+class KruseInput(BaseModel):
+    int_id: str
+    transkript: str
+    model_pass_a: str = "mistral-small-latest"
+    model_pass_b: str = "mistral-large-latest"
+    model_pass_c: str = "mistral-small-latest"
+    max_saetze_pro_sequenz: int = 20
+    sequenzgrenzen: Optional[list[int]] = None
+    fallmemo: bool = True
+    dry_run: bool = False
+    max_runden: int = 2
+
+
+def _ist_ueberarbeiten(pass_c: dict[str, Any]) -> bool:
+    urteil = str(pass_c.get("gesamturteil", "")).upper()
+    return "UEBERARBEITEN" in urteil and "BESTANDEN" not in urteil
+
+
+@workflows.activity(
+    start_to_close_timeout=timedelta(minutes=10),
+    retry_policy_max_attempts=2,
+    retry_policy_backoff_coefficient=2.0,
+)
+async def pass_a_activity(
+    client: Depends(get_mistral_client),
+    int_id: str,
+    seq: dict[str, Any],
+    model: str,
+) -> dict[str, Any]:
+    """Pass A: Deskription je Satz. Gibt {"saetze": [...]} zurueck."""
+    system = text_utils.fuelle(
+        prompts.SYSTEM_BASIS,
+        int_id=int_id,
+        seq_id=str(seq["seq_id"]),
+        satz_spanne=seq["satz_spanne"],
+    )
+    nutzer = text_utils.fuelle(prompts.PASS_A_PROMPT, sequenz=seq["text"])
+    antwort = await client.chat.complete_async(
+        model=model,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": nutzer},
+        ],
+        temperature=TEMP_PASS_A,
+        response_format={"type": "json_object"},
+    )
+    ergebnis = text_utils.extract_json(antwort.choices[0].message.content)
+    if "saetze" not in ergebnis:
+        ergebnis = {"saetze": [ergebnis] if isinstance(ergebnis, dict) else ergebnis}
+    return ergebnis
+
+
+@workflows.activity(
+    start_to_close_timeout=timedelta(minutes=10),
+    retry_policy_max_attempts=2,
+    retry_policy_backoff_coefficient=2.0,
+)
+async def pass_b_activity(
+    client: Depends(get_mistral_client),
+    int_id: str,
+    seq: dict[str, Any],
+    pass_a_json: dict[str, Any],
+    model: str,
+    pass_c_json: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Pass B: Interpretation/Abduktion. Bei Ueberarbeitungsrunden wird
+    die Pass-C-Kritik mitgegeben, damit gezielt korrigiert wird."""
+    system = text_utils.fuelle(
+        prompts.SYSTEM_BASIS,
+        int_id=int_id,
+        seq_id=str(seq["seq_id"]),
+        satz_spanne=seq["satz_spanne"],
+    )
+    nutzer = text_utils.fuelle(
+        prompts.PASS_B_PROMPT,
+        sequenz=seq["text"],
+        pass_a_json=json.dumps(pass_a_json, ensure_ascii=False),
+    )
+    if pass_c_json:
+        nutzer += "\n\nPASS-C-KRITIK (zu beruecksichtigen)\n" + json.dumps(
+            pass_c_json, ensure_ascii=False
+        )
+    antwort = await client.chat.complete_async(
+        model=model,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": nutzer},
+        ],
+        temperature=TEMP_PASS_B,
+        response_format={"type": "json_object"},
+    )
+    return text_utils.extract_json(antwort.choices[0].message.content)
+
+
+@workflows.activity(
+    start_to_close_timeout=timedelta(minutes=10),
+    retry_policy_max_attempts=2,
+    retry_policy_backoff_coefficient=2.0,
+)
+async def pass_c_activity(
+    client: Depends(get_mistral_client),
+    int_id: str,
+    seq: dict[str, Any],
+    det_json: dict[str, Any],
+    pass_a_json: dict[str, Any],
+    pass_b_json: dict[str, Any],
+    model: str,
+) -> dict[str, Any]:
+    """Pass C: Kritik-Zweitinstanz."""
+    system = text_utils.fuelle(
+        prompts.SYSTEM_BASIS,
+        int_id=int_id,
+        seq_id=str(seq["seq_id"]),
+        satz_spanne=seq["satz_spanne"],
+    )
+    nutzer = text_utils.fuelle(
+        prompts.PASS_C_PROMPT,
+        sequenz=seq["text"],
+        det_json=json.dumps(det_json, ensure_ascii=False),
+        pass_a_json=json.dumps(pass_a_json, ensure_ascii=False),
+        pass_b_json=json.dumps(pass_b_json, ensure_ascii=False),
+    )
+    antwort = await client.chat.complete_async(
+        model=model,
+        messages=[
+            {"role": "system", "content": system},
+            {"role": "user", "content": nutzer},
+        ],
+        temperature=TEMP_PASS_C,
+        response_format={"type": "json_object"},
+    )
+    return text_utils.extract_json(antwort.choices[0].message.content)
+
+
+@workflows.activity(
+    start_to_close_timeout=timedelta(minutes=10),
+    retry_policy_max_attempts=2,
+    retry_policy_backoff_coefficient=2.0,
+)
+async def fallmemo_activity(
+    client: Depends(get_mistral_client),
+    int_id: str,
+    sequenzergebnisse_json: str,
+    model: str,
+) -> str:
+    """Fallmemo auf Fallhoehe."""
+    nutzer = text_utils.fuelle(
+        prompts.FALLMEMO_PROMPT,
+        int_id=int_id,
+        sequenzergebnisse_json=sequenzergebnisse_json,
+    )
+    antwort = await client.chat.complete_async(
+        model=model,
+        messages=[{"role": "user", "content": nutzer}],
+        temperature=TEMP_FALLMEMO,
+    )
+    return antwort.choices[0].message.content
+
+
+@workflows.workflow.define(name="kruse-feinanalyse")
+class KruseFeinanalyseWorkflow:
+    @workflows.workflow.entrypoint
+    async def run(self, input: KruseInput) -> dict[str, Any]:
+        # 1. Deterministische Vorarbeit: Praeprozessor + Sequenzierung.
+        if not (5 <= input.max_saetze_pro_sequenz <= 25):
+            raise ValueError("max_saetze_pro_sequenz muss zwischen 5 und 25 liegen")
+        if not (0 <= input.max_runden <= 4):
+            raise ValueError("max_runden muss zwischen 0 und 4 liegen")
+        daten = preprocess.baue(
+            input.transkript,
+            max_saetze=input.max_saetze_pro_sequenz,
+            grenzen=input.sequenzgrenzen,
+        )
+        sequenzen = daten["sequenzen"]
+        logger.info(
+            "%s: %d Saetze in %d Sequenzen",
+            input.int_id,
+            daten["anzahl_saetze"],
+            len(sequenzen),
+        )
+
+        async def analysiere_sequenz(seq: dict[str, Any]) -> dict[str, Any]:
+            ergebnis: dict[str, Any] = {
+                "seq_id": seq["seq_id"],
+                "satz_spanne": seq["satz_spanne"],
+                "start_zeit": seq["start_zeit"],
+                "end_zeit": seq["end_zeit"],
+            }
+            if input.dry_run:
+                ergebnis["pass_a"] = {"saetze": []}
+                ergebnis["pass_b"] = {}
+                ergebnis["det"] = {"ok": True, "anzahl": 0, "befunde": []}
+                ergebnis["pass_c"] = {"befunde": [], "gesamturteil": "BESTANDEN (dry_run)"}
+                return ergebnis
+
+            # Pass A
+            pass_a = await pass_a_activity(
+                int_id=input.int_id, seq=seq, model=input.model_pass_a
+            )
+            ergebnis["pass_a"] = pass_a
+
+            # Deterministische Pruefung (Code, nie LLM).
+            det = deterministic.pruefe(pass_a, seq["text"])
+            ergebnis["det"] = det
+
+            # Pass B (bei Floskel-Befunden wird die Kritik im Prompt sichtbar).
+            pass_b = await pass_b_activity(
+                int_id=input.int_id,
+                seq=seq,
+                pass_a_json=pass_a,
+                model=input.model_pass_b,
+                pass_c_json={"befunde": det["befunde"]} if not det["ok"] else None,
+            )
+            ergebnis["pass_b"] = pass_b
+
+            # Pass C + Ueberarbeitungsrunden.
+            pass_c = await pass_c_activity(
+                int_id=input.int_id,
+                seq=seq,
+                det_json=det,
+                pass_a_json=pass_a,
+                pass_b_json=pass_b,
+                model=input.model_pass_c,
+            )
+            runde = 0
+            while _ist_ueberarbeiten(pass_c) and runde < input.max_runden:
+                runde += 1
+                logger.info(
+                    "Sequenz %s: Ueberarbeitungsrunde %d", seq["satz_spanne"], runde
+                )
+                pass_b = await pass_b_activity(
+                    int_id=input.int_id,
+                    seq=seq,
+                    pass_a_json=pass_a,
+                    model=input.model_pass_b,
+                    pass_c_json=pass_c,
+                )
+                pass_c = await pass_c_activity(
+                    int_id=input.int_id,
+                    seq=seq,
+                    det_json=det,
+                    pass_a_json=pass_a,
+                    pass_b_json=pass_b,
+                    model=input.model_pass_c,
+                )
+            ergebnis["pass_b"] = pass_b
+            ergebnis["pass_c"] = pass_c
+            ergebnis["runden"] = runde
+            return ergebnis
+
+        # Sequenzen parallel analysieren (Doku erlaubt asyncio.gather ueber Activities).
+        ergebnisse = list(
+            await asyncio.gather(*(analysiere_sequenz(q) for q in sequenzen))
+        )
+
+        # 2. Markdown-Rendering (deterministisch).
+        sequenzen_md = []
+        gesamturteile = []
+        for erg in ergebnisse:
+            sequenzen_md.append(
+                render.render_sequenz(
+                    seq_id=erg["seq_id"],
+                    pass_a=erg["pass_a"],
+                    pass_b=erg["pass_b"],
+                    pass_c=erg.get("pass_c"),
+                    det=erg.get("det"),
+                    satz_spanne=erg["satz_spanne"],
+                    zeit_spanne=f"{erg['start_zeit']}-{erg['end_zeit']}",
+                )
+            )
+            gesamturteile.append(
+                f"Seq {erg['seq_id']} ({erg['satz_spanne']}): "
+                f"{erg.get('pass_c', {}).get('gesamturteil', 'unbekannt')}"
+            )
+
+        fallmemo_md = None
+        if input.fallmemo and not input.dry_run and ergebnisse:
+            kern = [
+                {
+                    "seq_id": e["seq_id"],
+                    "sinnstruktur": e.get("pass_b", {}).get("sinnstruktur", {}),
+                    "codes": e.get("pass_b", {}).get("codes", []),
+                    "praefertierte_lesart": e.get("pass_b", {})
+                    .get("plausibilitaetspruefung", {})
+                    .get("praefertierte_lesart", ""),
+                }
+                for e in ergebnisse
+            ]
+            memo_text = await fallmemo_activity(
+                int_id=input.int_id,
+                sequenzergebnisse_json=json.dumps(kern, ensure_ascii=False),
+                model=input.model_pass_b,
+            )
+            fallmemo_md = render.render_fallmemo(input.int_id, memo_text)
+
+        markdown = render.render_dokument(input.int_id, sequenzen_md, fallmemo_md)
+        return {
+            "int_id": input.int_id,
+            "anzahl_sequenzen": len(ergebnisse),
+            "gesamturteile": gesamturteile,
+            "markdown": markdown,
+            "sequenzen_json": ergebnisse,
+        }

@@ -1,0 +1,41 @@
+"""Tests fuer die SDK-freien Text-Hilfsfunktionen."""
+
+import sys
+import unittest
+
+sys.path.insert(0, "apps/worker/src")
+
+from worker.text_utils import extract_json, fuelle  # noqa: E402
+
+
+class TestExtractJson(unittest.TestCase):
+    def test_pures_objekt(self):
+        self.assertEqual(extract_json('{"a": 1}'), {"a": 1})
+
+    def test_vorrede(self):
+        text = 'Hier ist das Ergebnis: {"satz_id": "S001"} bitte pruefen.'
+        self.assertEqual(extract_json(text), {"satz_id": "S001"})
+
+    def test_code_fence(self):
+        text = '```json\n{"a": [1, 2]}\n```'
+        self.assertEqual(extract_json(text), {"a": [1, 2]})
+
+    def test_ohne_json(self):
+        with self.assertRaises(ValueError):
+            extract_json("Kein JSON hier.")
+
+
+class TestFuelle(unittest.TestCase):
+    def test_mit_leerzeichen(self):
+        self.assertEqual(fuelle("a {{ x }} b", x="X"), "a X b")
+
+    def test_ohne_leerzeichen(self):
+        self.assertEqual(fuelle("a {{x}} b", x="X"), "a X b")
+
+    def test_mehrfach(self):
+        vorlage = "{{ seq_id }} und {{ int_id }}"
+        self.assertEqual(fuelle(vorlage, seq_id="1", int_id="kenth"), "1 und kenth")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,18 @@
+# Worker-Image: Kruse-Feinanalyse (Mistral Workflows, Managed Deployment).
+# Build-Kontext ist der Repo-Root (build_directory=".").
+# mistralai-workflows>=3.10 ist Pflicht, sonst keine SA-Token-Auth.
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+
+WORKDIR /app/worker
+
+# Abhaengigkeiten zuerst (Layer-Caching), dann der Code.
+COPY apps/worker/pyproject.toml ./
+COPY apps/worker/src ./src
+
+RUN uv pip install --system /app/worker
+
+# Kein Root im Runtime-Image.
+RUN useradd --create-home --shell /usr/sbin/nologin worker && chown -R worker:worker /app
+USER worker
+
+CMD ["python", "-m", "worker.entrypoints.worker"]

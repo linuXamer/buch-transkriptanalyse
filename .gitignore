@@ -1,0 +1,16 @@
+# Eigene Dateien
+kenth-korrigiert.txt
+*.txt
+!tests/fixtures/*.txt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+dist/
+build/
+
+# Envs und Secrets
+.env
+*.sa-token
