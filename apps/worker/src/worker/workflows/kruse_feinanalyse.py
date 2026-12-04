@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from datetime import timedelta
 from typing import Any, Optional
 
@@ -35,6 +36,36 @@ TEMP_PASS_A = 0.1
 TEMP_PASS_B = 0.5
 TEMP_PASS_C = 0.2
 TEMP_FALLMEMO = 0.4
+
+# Transiente API-Fehler (Rate-Limit, Ueberlastung, kurzzeitige 5xx/520 der
+# Chat-Completions-Endpunkte) werden mit exponentiellem Backoff wiederholt.
+# Logikfehler im Worker-Code matchen dieses Muster nicht und schlagen
+# weiterhin sofort fehl.
+_TRANSIENT_RE = re.compile(
+    r"\b(429|5[0-9][0-9])\b|timeout|timed?\s*out|connection|overloaded|unavailable",
+    re.IGNORECASE,
+)
+
+
+async def _complete_mit_retry(
+    client: Any,
+    anfrage: dict[str, Any],
+    versuche: int = 4,
+    erster_wart: float = 10.0,
+) -> Any:
+    """Chat-Completion mit Retry auf transiente API-Fehler."""
+    for versuch in range(1, versuche + 1):
+        try:
+            return await client.chat.complete_async(**anfrage)
+        except Exception as e:  # noqa: BLE001
+            if versuch == versuche or not _TRANSIENT_RE.search(str(e)):
+                raise
+            wart = erster_wart * (2 ** (versuch - 1))
+            logger.warning(
+                "Transienter API-Fehler (Versuch %s/%s, warte %.0fs): %s",
+                versuch, versuche, wart, str(e)[:300],
+            )
+            await asyncio.sleep(wart)
 
 
 class KruseInput(BaseModel):
@@ -64,7 +95,7 @@ def _ist_ueberarbeiten(pass_c: dict[str, Any]) -> bool:
 
 @workflows.activity(
     start_to_close_timeout=timedelta(minutes=10),
-    retry_policy_max_attempts=2,
+    retry_policy_max_attempts=3,
     retry_policy_backoff_coefficient=2.0,
 )
 async def pass_a_activity(
@@ -81,14 +112,17 @@ async def pass_a_activity(
         satz_spanne=seq["satz_spanne"],
     )
     nutzer = text_utils.fuelle(prompts.PASS_A_PROMPT, sequenz=seq["text"])
-    antwort = await client.chat.complete_async(
-        model=model,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": nutzer},
-        ],
-        temperature=TEMP_PASS_A,
-        response_format={"type": "json_object"},
+    antwort = await _complete_mit_retry(
+        client,
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": nutzer},
+            ],
+            "temperature": TEMP_PASS_A,
+            "response_format": {"type": "json_object"},
+        },
     )
     ergebnis = text_utils.extract_json(antwort.choices[0].message.content)
     if "saetze" not in ergebnis:
@@ -98,7 +132,7 @@ async def pass_a_activity(
 
 @workflows.activity(
     start_to_close_timeout=timedelta(minutes=10),
-    retry_policy_max_attempts=2,
+    retry_policy_max_attempts=3,
     retry_policy_backoff_coefficient=2.0,
 )
 async def pass_b_activity(
@@ -140,13 +174,13 @@ async def pass_b_activity(
     }
     if response_format_json:
         anfrage["response_format"] = {"type": "json_object"}
-    antwort = await client.chat.complete_async(**anfrage)
+    antwort = await _complete_mit_retry(client, anfrage)
     return text_utils.extract_json(antwort.choices[0].message.content)
 
 
 @workflows.activity(
     start_to_close_timeout=timedelta(minutes=10),
-    retry_policy_max_attempts=2,
+    retry_policy_max_attempts=3,
     retry_policy_backoff_coefficient=2.0,
 )
 async def pass_c_activity(
@@ -172,21 +206,24 @@ async def pass_c_activity(
         pass_a_json=json.dumps(pass_a_json, ensure_ascii=False),
         pass_b_json=json.dumps(pass_b_json, ensure_ascii=False),
     )
-    antwort = await client.chat.complete_async(
-        model=model,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": nutzer},
-        ],
-        temperature=TEMP_PASS_C,
-        response_format={"type": "json_object"},
+    antwort = await _complete_mit_retry(
+        client,
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": nutzer},
+            ],
+            "temperature": TEMP_PASS_C,
+            "response_format": {"type": "json_object"},
+        },
     )
     return text_utils.extract_json(antwort.choices[0].message.content)
 
 
 @workflows.activity(
     start_to_close_timeout=timedelta(minutes=10),
-    retry_policy_max_attempts=2,
+    retry_policy_max_attempts=3,
     retry_policy_backoff_coefficient=2.0,
 )
 async def fallmemo_activity(
@@ -201,10 +238,13 @@ async def fallmemo_activity(
         int_id=int_id,
         sequenzergebnisse_json=sequenzergebnisse_json,
     )
-    antwort = await client.chat.complete_async(
-        model=model,
-        messages=[{"role": "user", "content": nutzer}],
-        temperature=TEMP_FALLMEMO,
+    antwort = await _complete_mit_retry(
+        client,
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": nutzer}],
+            "temperature": TEMP_FALLMEMO,
+        },
     )
     return text_utils.nachricht_inhalt(antwort.choices[0].message.content)
 
