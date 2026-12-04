@@ -149,6 +149,33 @@ class TestPruefe(unittest.TestCase):
         self.assertTrue(ergebnis["ok"])
         self.assertEqual(ergebnis["anzahl"], 0)
 
+    def test_ellipsen_zitat_ist_erlaubt(self):
+        """Regression (Pilot v3): Ellipsen-Zitate mit Auslassungsmarkierung
+        sind woertlich genug; jedes Fragment muss nur in Ordnung vorkommen."""
+        text = "S001 (S00, 00:00:34): Gestern haben wir das neue Geraet fuer den Herd bestellt."
+        pass_a_ok = {
+            "saetze": [
+                {"satz_id": "S001", "syntaktik": {"satzbau": 'Anker: "Gestern haben wir... bestellt"'}}
+            ]
+        }
+        self.assertEqual(zitat_check(pass_a_ok, text), [])
+        # Fragment, das gar nicht im Text ist, bleibt ein Befund
+        pass_a_falsch = {
+            "saetze": [
+                {"satz_id": "S001", "syntaktik": {"satzbau": 'Anker: "Gestern haben wir... gekauft"'}}
+            ]
+        }
+        befunde = zitat_check(pass_a_falsch, text)
+        self.assertEqual(len(befunde), 1)
+        self.assertEqual(befunde[0]["typ"], "ZITAT")
+        # Fragmente in falscher Reihenfolge bleiben ein Befund
+        pass_a_verdreht = {
+            "saetze": [
+                {"satz_id": "S001", "syntaktik": {"satzbau": 'Anker: "bestellt... Gestern haben wir"'}}
+            ]
+        }
+        self.assertEqual(len(zitat_check(pass_a_verdreht, text)), 1)
+
     def test_umlaut_transliteration_im_zitat(self):
         """Regression (Pilot fix+large): Umlaut vs. ae/oe/ue ist dieselbe
         Wortform; der Anker darf nicht als ZITAT-Befund gezaehlt werden."""

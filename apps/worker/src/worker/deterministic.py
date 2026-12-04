@@ -20,7 +20,26 @@ FLOSKEL_RE = re.compile(
 _ZITAT_RE = re.compile(r"»([^\n«»]+)«|„([^“\n]+)“|\"([^\n\"]+)\"|«([^»\n]+)»")
 
 
-def _normalisiere(text: str) -> str:
+_ELLIPSE_RE = re.compile(r"\.\.\.+|…")
+
+
+def _zitat_stimmt(zitat: str, kanon: str) -> bool:
+    """Ellipsen-Zitate ('Gestern haben wir... bestellt') sind eine legale
+    Zitierkonvention mit Auslassungsmarkierung: jedes Fragment muss in
+    der Reihenfolge im Text vorkommen (Pilot Volllauf kenth, Fix A3)."""
+    pos = 0
+    for teil in _ELLIPSE_RE.split(_normalisiere(zitat)):
+        teil = teil.strip()
+        if not teil:
+            continue
+        idx = kanon.find(teil, pos)
+        if idx == -1:
+            return False
+        pos = idx + len(teil)
+    return True
+
+
+def _normalisiere(text: str):
     """Kanonisierung fuer den Zitat-Vergleich: Whitespace und Umlaut-
     Schreibweise. Der eingefrorene Prompt ist transliteriert geschrieben
     (ae/oe/ue); manche Modelle uebernehmen diese Orthographie in ihre
@@ -103,7 +122,7 @@ def zitat_check(pass_a_json: dict[str, Any], sequenz_text: str) -> list[dict[str
             if feldname.split(".")[0] == "variationsprobe":
                 continue
             for zitat in extrahiere_zitate(wert):
-                if _normalisiere(zitat) not in kanon:
+                if not _zitat_stimmt(zitat, kanon):
                     befunde.append(
                         {
                             "typ": "ZITAT",
