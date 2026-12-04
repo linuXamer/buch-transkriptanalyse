@@ -351,11 +351,15 @@ je Sequenz: verstaerkt / erweitert / widerlegt, mit IDs
 """
 
 # ---------------------------------------------------------------------------
-# Pass R (Redaktion), Version R0.2 (04. Dezember 2026, Michael Malina).
+# Pass R (Redaktion), Version R0.3 (04. Dezember 2026, Michael Malina).
 # NEU und bewusst getrennt von den eingefrorenen Prompts Version 1.0:
 # Pass A/B/C bleiben unangetastet; Pass R ist ein nachgeordneter, rein
 # formaler Redaktionsschritt ueber deren Ergebnissen. Platzhalter:
 # {{ sequenz }}, {{ sektion_md }}.
+# R0.3: Zitattreue auch bei vulgaeren/derben Ausdruecken (keine
+# Euphemisierung, z. B. "geile" bleibt "geile") und Regel fuer
+# degenerierte Selbstkorrektur-Artefakte der Vorlage (Fall Seq 34:
+# "vile"/"viele"-Schleife statt korrektem Wortlaut-Zitat).
 # ---------------------------------------------------------------------------
 
 REDAKTION_PROMPT = """AUFGABE
@@ -382,7 +386,13 @@ REGELN
    Schreibfehler der automatischen Verschriftung (ASR, z. B. "ernähst"
    statt "ernährst") werden im Zitat exakt uebernommen und NICHT
    verbessert: das Zitat muss zeichenweise in der SEQUENZ stehen.
-   Korrekturen des Materials sind verboten.
+   Korrekturen des Materials sind verboten. Vulgaere, derbe oder
+   saloppe Ausdruecke der Sequenz (z. B. "geile") sind Zitiermaterial
+   wie jedes andere Wort: nicht mildern, nicht ersetzen, nicht
+   paraphrasieren, nicht auslassen. Enthaelt die Vorlage ein falsches
+   oder verstuemmeltes Zitat (z. B. "vile" statt des tatsaechlichen
+   Wortlauts), setze das korrekte wortwoertliche Zitat aus der
+   SEQUENZ ein.
 4. Deutungsvokabular (Beweis, Legitimation, Distinktion, Inszenierung,
    Agency, Kapital, Ressource, performen) darf in den Deskriptionsfeldern
    nicht vorkommen. Beschreibe stattdessen die beobachtbare Form mit den
@@ -392,6 +402,12 @@ REGELN
 6. Keine neuen Beobachtungen, keine neuen Saetze, keine neuen Felder.
    Gleiche Satz-IDs in gleicher Reihenfolge wie in der Tabelle.
 7. "kein auffaelliger Befund" plus Begruendung am Text bleibt zulaessig.
+8. Enthaelt die Vorlage degenerierte Selbstkorrektur-Artefakte
+   (wiederholte "ich korrigiere"-Schleifen, abgebrochene oder
+   wirre Passagen innerhalb eines Deskriptionsfelds), so werden
+   diese vollstaendig entfernt und sauber durch die eigentliche
+   Aussage mit korrektem woertlichen Anker (Zitat plus Satz-ID)
+   ersetzt. Die Bedeutung der Aussage bleibt dabei erhalten.
 
 MATERIAL
 
@@ -440,7 +456,7 @@ Feld-Schluesseln wie im Schema. Alle Deskriptionsfelder mit woertlichen
 Ankern (Zitat plus Satz-ID) versehen.
 """
 
-# Pass R, Korrekturrunde (Version R0.2): wird an REDAKTION_PROMPT angehaengt,
+# Pass R, Korrekturrunde (Version R0.3): wird an REDAKTION_PROMPT angehaengt,
 # wenn die deterministische Pruefung nach einer Redaktionsrunde noch Befunde
 # liefert. Platzhalter: {{ det_json }}.
 
@@ -457,12 +473,16 @@ auf. Dabei gilt unerbittlich:
   SEQUENZ vorkommen. Pruefe jedes Zitat gegen die SEQUENZ, bevor du es
   ausgibst. Auch offensichtliche ASR-Schreibfehler der Verschriftung
   (z. B. "ernähst" statt "ernährst") gehoeren zum Wortlaut der SEQUENZ:
-  im Zitat exakt uebernehmen, niemals verbessern.
+  im Zitat exakt uebernehmen, niemals verbessern. Ebenso vulgaere oder
+  derbe Ausdruecke (z. B. "geile"): sie bleiben im Zitat unverändert
+  stehen; jede Euphemisierung ("viele" statt "geile") ist ein
+  ZITAT-Befund. Ein falsches Zitat der Vorlage wird durch das
+  korrekte Zitat aus der SEQUENZ ersetzt.
 - Zitiere im Zweifel kuerzer (ein Wort oder eine kurze Wendung reicht als
   Anker), niemals laenger oder umformuliert.
 - Blacklist-Vokabular (Beweis, Legitimation, Distinktion, Inszenierung
   und Ableitungen) darf nirgends in den Deskriptionsfeldern stehen.
-- Alles uebrige aus REGELN 1 bis 7 gilt weiterhin, insbesondere:
+- Alles uebrige aus REGELN 1 bis 8 gilt weiterhin, insbesondere:
   gleiche Satz-IDs, gleiche Felder, keine neuen Inhalte, Interpretation
   unangetastet.
 
