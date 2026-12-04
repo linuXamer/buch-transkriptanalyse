@@ -97,6 +97,18 @@ class TestZitatCheck(unittest.TestCase):
         self.assertEqual(zitat_check(pass_a, text), [])
 
 
+PASS_A_FLOSKEL_UND_ZITAT = {
+    "saetze": [
+        {
+            "satz_id": "S001",
+            "semantik": {
+                "wortfelder": 'Anker: "gibt es nicht im Sequenztext", Beweis'
+            },
+        }
+    ]
+}
+
+
 class TestPruefe(unittest.TestCase):
     def test_insgesamt_ok(self):
         ergebnis = pruefe(PASS_A_OK, SEQ_TEXT)
@@ -109,6 +121,15 @@ class TestPruefe(unittest.TestCase):
         self.assertGreaterEqual(ergebnis["anzahl"], 2)
         typen = {b["typ"] for b in ergebnis["befunde"]}
         self.assertIn("FLOSKEL", typen)
+
+    def test_floskel_und_zitat_gemeinsam(self):
+        """Regression: ZITAT-Befunde haben kein Feld 'fundstelle' und
+        duerfen beim Deduplizieren keinen KeyError ausloesen."""
+        ergebnis = pruefe(PASS_A_FLOSKEL_UND_ZITAT, SEQ_TEXT)
+        self.assertFalse(ergebnis["ok"])
+        typen = {b["typ"] for b in ergebnis["befunde"]}
+        self.assertIn("FLOSKEL", typen)
+        self.assertIn("ZITAT", typen)
 
     def test_keine_doppelten_kontaminationen(self):
         ergebnis = pruefe(PASS_A_FLOSKEL, SEQ_TEXT)

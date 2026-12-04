@@ -106,7 +106,12 @@ def pruefe(
     befunde.extend(zitat_check(pass_a_json, sequenz_text))
 
     kontamination_felder = {"pragmatik", "syntaktik", "semantik", "variationsprobe"}
-    schon = {(b["satz_id"], b["feld"], b["fundstelle"]) for b in befunde}
+    # Nur FLOSKEL-Befunde haben "fundstelle"; ZITAT-Befunde tragen "zitat".
+    schon = {
+        (b["satz_id"], b["feld"], b["fundstelle"])
+        for b in befunde
+        if b["typ"] == "FLOSKEL"
+    }
     for b in floskel_scan(pass_a_json):
         wurzel = b["feld"].split(".")[0]
         if wurzel in kontamination_felder:
