@@ -53,10 +53,10 @@ def _ist_ueberarbeiten(pass_c: dict[str, Any]) -> bool:
     retry_policy_backoff_coefficient=2.0,
 )
 async def pass_a_activity(
-    client: Depends(get_mistral_client),
     int_id: str,
     seq: dict[str, Any],
     model: str,
+    client=Depends(get_mistral_client),
 ) -> dict[str, Any]:
     """Pass A: Deskription je Satz. Gibt {"saetze": [...]} zurueck."""
     system = text_utils.fuelle(
@@ -87,12 +87,12 @@ async def pass_a_activity(
     retry_policy_backoff_coefficient=2.0,
 )
 async def pass_b_activity(
-    client: Depends(get_mistral_client),
     int_id: str,
     seq: dict[str, Any],
     pass_a_json: dict[str, Any],
     model: str,
     pass_c_json: Optional[dict[str, Any]] = None,
+    client=Depends(get_mistral_client),
 ) -> dict[str, Any]:
     """Pass B: Interpretation/Abduktion. Bei Ueberarbeitungsrunden wird
     die Pass-C-Kritik mitgegeben, damit gezielt korrigiert wird."""
@@ -129,13 +129,13 @@ async def pass_b_activity(
     retry_policy_backoff_coefficient=2.0,
 )
 async def pass_c_activity(
-    client: Depends(get_mistral_client),
     int_id: str,
     seq: dict[str, Any],
     det_json: dict[str, Any],
     pass_a_json: dict[str, Any],
     pass_b_json: dict[str, Any],
     model: str,
+    client=Depends(get_mistral_client),
 ) -> dict[str, Any]:
     """Pass C: Kritik-Zweitinstanz."""
     system = text_utils.fuelle(
@@ -169,10 +169,10 @@ async def pass_c_activity(
     retry_policy_backoff_coefficient=2.0,
 )
 async def fallmemo_activity(
-    client: Depends(get_mistral_client),
     int_id: str,
     sequenzergebnisse_json: str,
     model: str,
+    client=Depends(get_mistral_client),
 ) -> str:
     """Fallmemo auf Fallhoehe."""
     nutzer = text_utils.fuelle(
