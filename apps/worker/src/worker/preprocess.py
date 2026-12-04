@@ -186,15 +186,18 @@ def split_saetze(text: str) -> list[str]:
     return saetze
 
 
-def baue_saetze(turns: list[dict]) -> list[Satz]:
-    """Fortlaufende Nummerierung S001+, Interaktionsfelder je Satz."""
+def baue_saetze(turns: list[dict], satz_offset: int = 0) -> list[Satz]:
+    """Fortlaufende Nummerierung S001+, Interaktionsfelder je Satz.
+    satz_offset erlaubt blockweise Laeufe: Saetze werden global
+    weiternummeriert (z. B. Offset 240 -> S241ff. bei 3-stelliger
+    Formatierung aufgefuellt)."""
     saetze: list[Satz] = []
     for turn in turns:
         rohteile = split_saetze(turn["inhalt"])
         erster = True
         for rohteil in rohteile:
             satz = Satz(
-                satz_id=f"S{len(saetze) + 1:03d}",
+                satz_id=f"S{len(saetze) + 1 + satz_offset:03d}",
                 turn_id=turn["turn_id"],
                 sprecher=turn["sprecher"],
                 zeitmarke=turn["zeitmarke"],
@@ -221,10 +224,12 @@ def sequenziere(
     max_saetze: int = MAX_SAEETZE_DEFAULT,
     min_saetze: int = MIN_SAEETZE_DEFAULT,
     grenzen: Optional[list[int]] = None,
+    seq_offset: int = 0,
 ) -> list[Sequenz]:
     """Chunking am Themenschritt vor der Satzanzahl: Grenze an der ersten
     Turngrenze ab min_saetze, haechstens max_saetze (Cap 25). Manuelle
-    Grenzen: 1-basierte End-Indizes der Saetze (Themenschritte)."""
+    Grenzen: 1-basierte End-Indizes der Saetze (Themenschritte).
+    seq_offset nummeriert die Sequenzen global weiter (Bloecke)."""
     max_saetze = max(1, min(max_saetze, MAX_SAEETZE_CAP))
     min_saetze = max(1, min(min_saetze, max_saetze))
     sequenzen: list[Sequenz] = []
@@ -235,7 +240,7 @@ def sequenziere(
     if grenzen:
         grenzen = sorted({int(g) for g in grenzen if 1 <= int(g) <= n})
         start = 0
-        seq_id = 1
+        seq_id = 1 + seq_offset
         for g in grenzen:
             if saetze[start:g]:
                 sequenzen.append(Sequenz(seq_id=seq_id, saetze=saetze[start:g]))
@@ -246,7 +251,7 @@ def sequenziere(
         return sequenzen
 
     start = 0
-    seq_id = 1
+    seq_id = 1 + seq_offset
     while start < n:
         rest = n - start
         if rest <= max_saetze:
@@ -286,11 +291,20 @@ def baue(
     transkript: str,
     max_saetze: int = MAX_SAEETZE_DEFAULT,
     grenzen: Optional[list[int]] = None,
+    satz_offset: int = 0,
+    seq_offset: int = 0,
 ) -> dict:
-    """Vollstaendige Praeprozessor-Ausgabe, JSON-serialisierbar."""
+    """Vollstaendige Praeprozessor-Ausgabe, JSON-serialisierbar.
+    satz_offset/seq_offset ermoeglichen blockweise Laeufe ueber das
+    2-MB-Payload-Limit hinweg mit globaler Nummerierung."""
     turns = parse_turns(transkript)
-    saetze = baue_saetze(turns)
-    sequenzen = sequenziere(saetze, max_saetze=min(max_saetze, MAX_SAEETZE_CAP), grenzen=grenzen)
+    saetze = baue_saetze(turns, satz_offset=satz_offset)
+    sequenzen = sequenziere(
+        saetze,
+        max_saetze=min(max_saetze, MAX_SAEETZE_CAP),
+        grenzen=grenzen,
+        seq_offset=seq_offset,
+    )
     return {
         "anzahl_turns": len(turns),
         "anzahl_saetze": len(saetze),

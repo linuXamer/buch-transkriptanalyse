@@ -125,5 +125,36 @@ class TestBaue(unittest.TestCase):
         json.dumps(daten, ensure_ascii=False)
 
 
+class TestOffsets(unittest.TestCase):
+    """Blockweise Laeufe: globale Nummerierung ueber satz_offset/seq_offset."""
+
+    def test_satz_offset(self):
+        turns = parse_turns(
+            "S00 [00:00:00]: Erster Satz. Zweiter Satz."
+        )
+        saetze = baue_saetze(turns, satz_offset=239)
+        self.assertEqual([s.satz_id for s in saetze], ["S240", "S241"])
+
+    def test_seq_offset(self):
+        turns = parse_turns(
+            "S00 [00:00:00]: Erster Satz. Zweiter Satz."
+        )
+        saetze = baue_saetze(turns)
+        seqs = sequenziere(saetze, seq_offset=11)
+        self.assertEqual(len(seqs), 1)
+        self.assertEqual(seqs[0].seq_id, 12)
+
+    def test_baue_mit_offsets(self):
+        daten = baue(
+            "S00 [00:00:00]: Erster Satz. Zweiter Satz.",
+            satz_offset=12,
+            seq_offset=3,
+        )
+        seq = daten["sequenzen"][0]
+        self.assertEqual(seq["seq_id"], 4)
+        self.assertEqual(seq["satz_spanne"], "S013-S014")
+        self.assertIn("S013 (S00, 00:00:00): Erster Satz", seq["text"])
+
+
 if __name__ == "__main__":
     unittest.main()

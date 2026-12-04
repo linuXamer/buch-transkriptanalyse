@@ -6,6 +6,12 @@ Pass C (Kritik-Zweitinstanz) -> ggf. Ueberarbeitungsrunden (max_runden) ->
 Markdown-Rendering. Optional parallel zu Pass B: Zweitmeinung mit anderem
 Modell auf derselben Pass-A-Basis (gleicher eingefrorener Pass-B-Prompt)
 plus deterministischem Abgleich. Am Ende optional Fallmemo (Fallhoehe).
+
+Volllaeufe ueber viele Sequenzen: Das 2-MB-Payload-Limit (Temporal,
+siehe Mistral-Doku) verbietet Riesen-Ergebnisse. Deshalb koennen Bloecke
+mit satz_offset/seq_offset global nummeriert in getrennten Ausfuehrungen
+analysiert werden (ergebnis_details=false), das Fallmemo folgt dann in
+einem eigenen Lauf (nur_fallmemo + fallmemo_kerns).
 """
 
 from __future__ import annotations
@@ -44,6 +50,11 @@ class KruseInput(BaseModel):
     max_runden: int = 2
     zweitmeinung: bool = False
     model_zweit: str = "zai-glm-5-3"
+    ergebnis_details: bool = True
+    satz_offset: int = 0
+    seq_offset: int = 0
+    nur_fallmemo: bool = False
+    fallmemo_kerns: Optional[str] = None
 
 
 def _ist_ueberarbeiten(pass_c: dict[str, Any]) -> bool:
@@ -202,15 +213,39 @@ async def fallmemo_activity(
 class KruseFeinanalyseWorkflow:
     @workflows.workflow.entrypoint
     async def run(self, input: KruseInput) -> dict[str, Any]:
+        # 0. Fallmemo-Modus: nur das Fallmemo aus vorgefertigten Kern-
+        # ergebnissen (blockweise Volllaeufe: Sequenz-Analysen liefen in
+        # separaten Ausfuehrungen mit satz_offset/seq_offset).
+        if input.nur_fallmemo:
+            if not input.fallmemo_kerns:
+                raise ValueError("nur_fallmemo benoetigt fallmemo_kerns (JSON-String)")
+            kerns = json.loads(input.fallmemo_kerns)
+            memo_text = await fallmemo_activity(
+                int_id=input.int_id,
+                sequenzergebnisse_json=json.dumps(kerns, ensure_ascii=False),
+                model=input.model_pass_b,
+            )
+            return {
+                "int_id": input.int_id,
+                "anzahl_sequenzen": len(kerns),
+                "gesamturteile": [],
+                "markdown": render.render_fallmemo(input.int_id, memo_text),
+                "sequenzen_json": [],
+            }
+
         # 1. Deterministische Vorarbeit: Praeprozessor + Sequenzierung.
         if not (5 <= input.max_saetze_pro_sequenz <= 25):
             raise ValueError("max_saetze_pro_sequenz muss zwischen 5 und 25 liegen")
         if not (0 <= input.max_runden <= 4):
             raise ValueError("max_runden muss zwischen 0 und 4 liegen")
+        if input.satz_offset < 0 or input.seq_offset < 0:
+            raise ValueError("satz_offset und seq_offset muessen >= 0 sein")
         daten = preprocess.baue(
             input.transkript,
             max_saetze=input.max_saetze_pro_sequenz,
             grenzen=input.sequenzgrenzen,
+            satz_offset=input.satz_offset,
+            seq_offset=input.seq_offset,
         )
         sequenzen = daten["sequenzen"]
         logger.info(
@@ -365,10 +400,32 @@ class KruseFeinanalyseWorkflow:
             fallmemo_md = render.render_fallmemo(input.int_id, memo_text)
 
         markdown = render.render_dokument(input.int_id, sequenzen_md, fallmemo_md)
+        if input.ergebnis_details:
+            sequenzen_json: Any = ergebnisse
+        else:
+            # Kompaktmodus fuer blockweise Volllaeufe: volle Pass-JSONs
+            # wuerden das 2-MB-Payload-Limit sprengen; die Analyse selbst
+            # steht vollstaendig im Markdown. Kernfelder (Sinnstruktur,
+            # Codes, praefertierte Lesart) genuegen fuer das Fallmemo.
+            sequenzen_json = [
+                {
+                    "seq_id": e["seq_id"],
+                    "satz_spanne": e["satz_spanne"],
+                    "gesamturteil": e.get("pass_c", {}).get("gesamturteil", ""),
+                    "runden": e.get("runden", 0),
+                    "praefertierte_lesart": e.get("pass_b", {})
+                    .get("plausibilitaetspruefung", {})
+                    .get("praefertierte_lesart", ""),
+                    "sinnstruktur": e.get("pass_b", {}).get("sinnstruktur", {}),
+                    "codes": e.get("pass_b", {}).get("codes", []),
+                    "abgleich": e.get("abgleich"),
+                }
+                for e in ergebnisse
+            ]
         return {
             "int_id": input.int_id,
             "anzahl_sequenzen": len(ergebnisse),
             "gesamturteile": gesamturteile,
             "markdown": markdown,
-            "sequenzen_json": ergebnisse,
+            "sequenzen_json": sequenzen_json,
         }

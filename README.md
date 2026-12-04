@@ -71,6 +71,11 @@ explizit entgegen (siehe unten).
 | `max_runden` | int | 2 | 0-4 Pass-B-Ueberarbeitungsrunden bei UEBERARBEITEN |
 | `zweitmeinung` | bool | false | zweite unabhaengige Lesung je Sequenz (parallel zu Pass B) |
 | `model_zweit` | str | `zai-glm-5-3` | Modell der Zweitmeinung (GLM 5.3; beliebige Plattform-Modell-ID) |
+| `ergebnis_details` | bool | true | false: kompakte `sequenzen_json` (Kernfelder statt voller Pass-JSONs) |
+| `satz_offset` | int | 0 | globale Weiterzaehlung der Satz-IDs bei blockweisen Laeufen |
+| `seq_offset` | int | 0 | globale Weiterzaehlung der Sequenz-Nummern bei blockweisen Laeufen |
+| `nur_fallmemo` | bool | false | nur Fallmemo aus `fallmemo_kerns`, ohne Sequenz-Analyse |
+| `fallmemo_kerns` | str | - | JSON-String der Sequenz-Kernergebnisse fuer `nur_fallmemo` |
 
 Ausgabe: `gesamturteile` je Sequenz, `markdown` (Gesamtdokument nach Vorlage)
 und `sequenzen_json` (alle Pass-Ergebnisse fuer die Ablage).
@@ -82,10 +87,18 @@ Ueberarbeitungsrunden und nicht am Fallmemo teil; der Abgleich
 (praeferierte Lesart, gemeinsame/exclusive Codes) ist deterministisch
 (kein LLM) und wird im Markdown je Sequenz dokumentiert.
 
+Volllauf-Logik (2-MB-Payload-Limit): Lange Interviews werden in Bloecken
+an Turngrenzen getrennt ausgewertet; `satz_offset`/`seq_offset` halten die
+Satz- und Sequenz-Nummerierung global, `ergebnis_details=false` haelt die
+Ergebnisse klein (die volle Analyse steht im Markdown). Das Fallmemo wird
+anschliessend in einem eigenen Lauf mit `nur_fallmemo=true` und den
+gesammelten `fallmemo_kerns` erzeugt; die Bloecke werden deterministisch
+zum Gesamtdokument zusammengesetzt.
+
 ## Lokale Entwicklung
 
 ```bash
-python3 -m unittest discover tests   # 44 Tests, nur stdlib
+python3 -m unittest discover tests   # 47 Tests, nur stdlib
 ```
 
 Der Workflow selbst braucht das mistralai-SDK (online), die Module
