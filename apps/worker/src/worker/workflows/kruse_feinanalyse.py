@@ -262,13 +262,16 @@ async def pass_r_activity(
     seq: dict[str, Any],
     sektion_md: str,
     model: str,
+    det_json: Optional[dict[str, Any]] = None,
     client=Depends(get_mistral_client),
 ) -> dict[str, Any]:
     """Pass R (Version R0.1): rein formale Redaktion der Pass-A-
     Deskriptionstabelle einer abgeschlossenen Sequenzanalyse. Die
     eingefrorenen Prompts Version 1.0 (Pass A/B/C) werden nicht
     angefasst; Pass R ist ein nachgeordneter Redaktionsschritt mit
-    eigenem Prompt (prompts.REDAKTION_PROMPT)."""
+    eigenem Prompt (prompts.REDAKTION_PROMPT). In Korrekturrunden wird
+    det_json (noch offene Befunde) mitgegeben, damit gezielt korrigiert
+    wird; sektion_md enthaelt dann bereits die redigierte Tabelle."""
     system = text_utils.fuelle(
         prompts.SYSTEM_BASIS,
         int_id=int_id,
@@ -280,6 +283,11 @@ async def pass_r_activity(
         sequenz=seq["text"],
         sektion_md=sektion_md,
     )
+    if det_json:
+        nutzer += "\n" + text_utils.fuelle(
+            prompts.REDAKTION_KORREKTUR_PROMPT,
+            det_json=json.dumps(det_json, ensure_ascii=False),
+        )
     antwort = await _complete_mit_retry(
         client,
         {
@@ -359,18 +367,51 @@ class KruseFeinanalyseWorkflow:
                 seq = seq_map[seq_id]
                 teile = render.zerlege_sektion(sektion_md)
                 det_vorher = deterministic.lese_det_anzahl(sektion_md)
-                ergebnis = await pass_r_activity(
-                    int_id=input.int_id,
-                    seq=seq,
-                    sektion_md=sektion_md,
-                    model=input.model_pass_b,
-                )
-                pass_a_neu = {"saetze": ergebnis.get("saetze", [])}
-                pruefung = deterministic.pruefe_redaktion(
-                    pass_a_neu, seq["text"], teile["satz_ids"]
-                )
+
+                # Redaktion mit bis zu max_runden Korrekturrunden: solange
+                # die deterministische Pruefung Befunde liefert, wird die
+                # redigierte Tabelle als neue Vorlage erneut redigiert,
+                # jeweils mit den offenen Befunden als gezieltem Auftrag.
+                sektion_vorlage = sektion_md
+                pruefung: Optional[dict[str, Any]] = None
+                pass_a_neu: dict[str, Any] = {"saetze": []}
+                aenderungen: list[dict[str, Any]] = []
+                versuch = 0
+                while True:
+                    versuch += 1
+                    ergebnis = await pass_r_activity(
+                        int_id=input.int_id,
+                        seq=seq,
+                        sektion_md=sektion_vorlage,
+                        model=input.model_pass_b,
+                        det_json=(
+                            {"befunde": pruefung["det"]["befunde"]}
+                            if pruefung is not None and not pruefung["det"]["ok"]
+                            else None
+                        ),
+                    )
+                    aenderungen = ergebnis.get("aenderungen", []) or []
+                    pass_a_neu = {"saetze": ergebnis.get("saetze", [])}
+                    pruefung = deterministic.pruefe_redaktion(
+                        pass_a_neu, seq["text"], teile["satz_ids"]
+                    )
+                    if pruefung["ok"] or versuch > input.max_runden:
+                        break
+                    logger.info(
+                        "Sequenz %s: Redaktions-Korrekturrunde %d (%d offene Befunde)",
+                        seq["satz_spanne"],
+                        versuch,
+                        pruefung["det"]["anzahl"],
+                    )
+                    sektion_vorlage = "\n".join(
+                        [
+                            teile["vor"],
+                            render.render_feinanalyse_tabelle(pass_a_neu),
+                            teile["nach"],
+                        ]
+                    )
                 anhang = render.render_redaktion_anhang(
-                    ergebnis.get("aenderungen", []) or [],
+                    aenderungen,
                     pruefung,
                     det_vorher,
                 )
@@ -384,7 +425,9 @@ class KruseFeinanalyseWorkflow:
                     "det_nachher": pruefung["det"]["anzahl"],
                     "struktur_ok": pruefung["struktur_ok"],
                     "ok": pruefung["ok"],
-                    "aenderungen": ergebnis.get("aenderungen", []) or [],
+                    "runden": versuch - 1,
+                    "aenderungen": aenderungen,
+                    "det_befunde_final": pruefung["det"]["befunde"],
                     "sektion_md": sektion_neu,
                 }
 
@@ -404,7 +447,9 @@ class KruseFeinanalyseWorkflow:
                         "det_nachher",
                         "struktur_ok",
                         "ok",
+                        "runden",
                         "aenderungen",
+                        "det_befunde_final",
                     )
                 }
                 for e in redigierte

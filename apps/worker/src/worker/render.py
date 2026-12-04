@@ -313,7 +313,9 @@ def render_redaktion_anhang(
     pruefung: dict[str, Any],
     det_vorher: int,
 ) -> str:
-    """Abschnitt '### Redaktion (Pass R)' unter einer redigierten Sektion."""
+    """Abschnitt '### Redaktion (Pass R)' unter einer redigierten Sektion.
+    Bei noch offenen Befunden werden diese einzeln aufgelistet (Transparenz
+    gegenueber der Rohlage)."""
     det = pruefung.get("det", {})
     det_nachher = det.get("anzahl", -1)
     zeilen: list[str] = ["### Redaktion (Pass R)", ""]
@@ -336,6 +338,15 @@ def render_redaktion_anhang(
         )
     if not aenderungen:
         zeilen.append("- Keine Aenderungen dokumentiert.")
+    if det_nachher and det.get("befunde"):
+        zeilen.append("")
+        zeilen.append("**Offene Befunde nach Redaktion:**")
+        for b in det.get("befunde", []):
+            zeilen.append(
+                f"- {b.get('typ', '')} ({b.get('satz_id', '')}, "
+                f"Feld: {b.get('feld', '-')}): "
+                f"{b.get('fundstelle', b.get('zitat', ''))}"
+            )
     if not pruefung.get("struktur_ok", False):
         zeilen.append("")
         for f in pruefung.get("struktur_fehler", []):

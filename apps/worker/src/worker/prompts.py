@@ -435,3 +435,31 @@ Genau ein Objekt je Satz der Sequenz, in Textreihenfolge, mit denselben
 Feld-Schluesseln wie im Schema. Alle Deskriptionsfelder mit woertlichen
 Ankern (Zitat plus Satz-ID) versehen.
 """
+
+# Pass R, Korrekturrunde (Version R0.1): wird an REDAKTION_PROMPT angehaengt,
+# wenn die deterministische Pruefung nach einer Redaktionsrunde noch Befunde
+# liefert. Platzhalter: {{ det_json }}.
+
+REDAKTION_KORREKTUR_PROMPT = """KORREKTURRUNDE
+Die deterministische Pruefung hat nach der letzten Redaktion noch Befunde
+(offenbar enthaelt die Tabelle weiterhin Zitate, die nicht wortwoertlich in
+der SEQUENZ stehen, oder Blacklist-Vokabular). Hebe jeden einzelnen Befund
+auf. Dabei gilt unerbittlich:
+
+- Ein zitiertes Zitat (in Anfuehrungszeichen) ist ein Ausschnitt der
+  SEQUENZ, Zeichen fuer Zeichen: keine Umstellung der Wortstellung, keine
+  andere Konjugation oder Beugung, keine Auslassung innerhalb des
+  Zitats ohne Auslassungsmarkierung (...), keine Woerter, die nicht in der
+  SEQUENZ vorkommen. Pruefe jedes Zitat gegen die SEQUENZ, bevor du es
+  ausgibst.
+- Zitiere im Zweifel kuerzer (ein Wort oder eine kurze Wendung reicht als
+  Anker), niemals laenger oder umformuliert.
+- Blacklist-Vokabular (Beweis, Legitimation, Distinktion, Inszenierung
+  und Ableitungen) darf nirgends in den Deskriptionsfeldern stehen.
+- Alles uebrige aus REGELN 1 bis 7 gilt weiterhin, insbesondere:
+  gleiche Satz-IDs, gleiche Felder, keine neuen Inhalte, Interpretation
+  unangetastet.
+
+DET-BEFUNDE (zu beheben; je Befund satz_id und Feld stehen im JSON)
+{{ det_json }}
+"""

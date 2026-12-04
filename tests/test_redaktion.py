@@ -206,5 +206,36 @@ class RenderRedaktionTest(unittest.TestCase):
         self.assertIn("Keine Aenderungen dokumentiert.", anhang)
 
 
+
+class KorrekturAnhangTest(unittest.TestCase):
+    def test_offene_befunde_im_anhang(self):
+        pruefung = {
+            "ok": False,
+            "struktur_ok": True,
+            "struktur_fehler": [],
+            "det": {
+                "ok": False,
+                "anzahl": 1,
+                "befunde": [
+                    {"typ": "ZITAT", "satz_id": "S001", "feld": "semantik.wortfelder", "zitat": "nicht im Text"}
+                ],
+            },
+        }
+        anhang = render.render_redaktion_anhang([], pruefung, 4)
+        self.assertIn("**Offene Befunde nach Redaktion:**", anhang)
+        self.assertIn("ZITAT (S001, Feld: semantik.wortfelder): nicht im Text", anhang)
+
+    def test_keine_offenen_befunde(self):
+        anhang = render.render_redaktion_anhang([], _redaktion(PASS_A_NEU), 0)
+        self.assertNotIn("**Offene Befunde nach Redaktion:**", anhang)
+
+
+class KorrekturPromptTest(unittest.TestCase):
+    def test_korrekturprompt_platzhalter(self):
+        from worker import prompts as p
+        self.assertIn("{{ det_json }}", p.REDAKTION_KORREKTUR_PROMPT)
+        self.assertIn("KORREKTURRUNDE", p.REDAKTION_KORREKTUR_PROMPT)
+
+
 if __name__ == "__main__":
     unittest.main()
