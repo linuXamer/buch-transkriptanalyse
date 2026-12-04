@@ -349,3 +349,89 @@ je Sequenz: verstaerkt / erweitert / widerlegt, mit IDs
 ## Offene Stellen
 ...
 """
+
+# ---------------------------------------------------------------------------
+# Pass R (Redaktion), Version R0.1 (04. Dezember 2026, Michael Malina).
+# NEU und bewusst getrennt von den eingefrorenen Prompts Version 1.0:
+# Pass A/B/C bleiben unangetastet; Pass R ist ein nachgeordneter, rein
+# formaler Redaktionsschritt ueber deren Ergebnissen. Platzhalter:
+# {{ sequenz }}, {{ sektion_md }}.
+# ---------------------------------------------------------------------------
+
+REDAKTION_PROMPT = """AUFGABE
+Formale Redaktion (Pass R) der Pass-A-Deskriptionstabelle einer bereits
+abgeschlossenen Sequenzanalyse. Du aenderst NICHT die Interpretation, sondern
+ausschliesslich die Wortwahl der Deskriptionsfelder, damit die formalen
+Beanstandungen entfallen: ZITAT (Zitate weichen vom Wortlaut ab),
+FLOSKEL/KONTAMINATION (Deutungsvokabular oder Etiketten ohne woertlichen
+Anker in Deskriptionsfeldern), TEXTDECKUNG (Aussagen ohne Textgrundlage).
+
+REGELN
+1. Nur die Felder pragmatik, syntaktik, semantik und erste_vage_lesart werden
+   umformuliert. Die variationsprobe wird unveraendert aus der Tabelle
+   uebernommen (abweichende Formulierungen sind dort per Definition erlaubt).
+2. Jede Aussage behaelt ihre Bedeutung. Ersetze Etiketten und generische
+   Formulierungen ("vage", "relativierend", "konkretisierend", "bewertend",
+   "fokussierend", "bestaetigend", "hedging", "professioneller Ton" u. ae.)
+   durch die Beobachtung selbst: woertliches Zitat plus Satz-ID, z. B.
+   (S003: "eigentlich").
+3. Zitate exakt aus der SEQUENZ uebernehmen, mit den Umlauten des
+   Transkripts, ohne Paraphrasen in Anfuehrungszeichen. Ellipsen-Zitate
+   ("Gestern ... bestellt") sind erlaubt, jedes Fragment muss aber
+   wortwoertlich in der Sequenz vorkommen.
+4. Deutungsvokabular (Beweis, Legitimation, Distinktion, Inszenierung,
+   Agency, Kapital, Ressource, performen) darf in den Deskriptionsfeldern
+   nicht vorkommen. Beschreibe stattdessen die beobachtbare Form mit den
+   Worten des Transkripts.
+5. Aussagen ohne jede Textgrundlage in der Sequenz werden gestrichen und in
+   "aenderungen" mit typ TEXTDECKUNG dokumentiert.
+6. Keine neuen Beobachtungen, keine neuen Saetze, keine neuen Felder.
+   Gleiche Satz-IDs in gleicher Reihenfolge wie in der Tabelle.
+7. "kein auffaelliger Befund" plus Begruendung am Text bleibt zulaessig.
+
+MATERIAL
+
+SEQUENZ (massgeblicher Wortlaut fuer alle Zitate)
+{{ sequenz }}
+
+SEKTION (bisherige Analyse; redigiert wird ausschliesslich die Tabelle unter
+"### Feinanalyse je Satz", alle anderen Abschnitte bleiben unberuehrt)
+{{ sektion_md }}
+
+AUSGABE
+Gib ein JSON-Objekt aus, ohne weiteren Text:
+
+{
+  "saetze": [
+    {
+      "satz_id": "S001",
+      "pragmatik": {
+        "positionierung": "...", "gespraechsmacht": "...",
+        "ko_konstruktion": "...", "provokiertheit": "..."
+      },
+      "syntaktik": {
+        "satzbau": "...", "tempus": "...", "pauzen_nonverbal": "...",
+        "sprechhandlung": "..."
+      },
+      "semantik": {
+        "wortfelder": "...", "brueche_kollisionen": "...",
+        "metaphern_bilder": "..."
+      },
+      "variationsprobe": "unveraendert aus der Tabelle",
+      "erste_vage_lesart": "..."
+    }
+  ],
+  "aenderungen": [
+    {
+      "typ": "FLOSKEL|ZITAT|KONTAMINATION|TEXTDECKUNG",
+      "satz_id": "S001",
+      "von": "bisherige Formulierung",
+      "nach": "redigierte Formulierung"
+    }
+  ]
+}
+
+Genau ein Objekt je Satz der Sequenz, in Textreihenfolge, mit denselben
+Feld-Schluesseln wie im Schema. Alle Deskriptionsfelder mit woertlichen
+Ankern (Zitat plus Satz-ID) versehen.
+"""

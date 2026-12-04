@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 _PIPE_REPLACEMENT = "\\|"
@@ -235,3 +236,146 @@ def render_dokument(
 def serialisierbar(obj: Any) -> str:
     """Hilfsausgabe fuers Logging: kompakt, aber leserlich."""
     return json.dumps(obj, ensure_ascii=False, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Pass R (Redaktion), Version R0.1: Bausteine fuer die redigierte Fassung.
+# render_sequenz() (Vorlage 1.0) bleibt unangetastet; die Tabelle wird hier
+# identisch nachgebaut, damit die Redaktion denselben Zeichensatz erzeugt.
+# ---------------------------------------------------------------------------
+
+_FEINANALYSE_TITEL = "### Feinanalyse je Satz"
+_SATZ_ZEILE_RE = re.compile(r"^\|\s*(S\d+)\s*\|")
+
+
+def zerlege_sektion(sektion_md: str) -> dict[str, Any]:
+    """Zerlegt eine Sequenz-Sektion in vor/Tabelle/nach. 'tabelle' reicht
+    vom Abschnittstitel '### Feinanalyse je Satz' bis zur letzten darauf
+    folgenden Tabellenzeile (Zeile beginnend mit '|'). 'satz_ids' sind die
+    Satz-IDs der Tabellenzeilen in Reihenfolge."""
+    zeilen = sektion_md.replace("\r\n", "\n").split("\n")
+    start = None
+    for i, z in enumerate(zeilen):
+        if z.strip() == _FEINANALYSE_TITEL:
+            start = i
+            break
+    if start is None:
+        raise ValueError("Abschnitt '### Feinanalyse je Satz' nicht gefunden")
+    ende = start
+    for i in range(start + 1, len(zeilen)):
+        if zeilen[i].lstrip().startswith("|"):
+            ende = i
+        elif not zeilen[i].strip() and ende == start:
+            continue  # Leerzeile zwischen Titel und Tabelle
+        else:
+            break
+    if ende == start:
+        raise ValueError("Keine Tabellenzeilen unter der Feinanalyse gefunden")
+    satz_ids: list[str] = []
+    for z in zeilen[start + 1 : ende + 1]:
+        m = _SATZ_ZEILE_RE.match(z.lstrip())
+        if m:
+            satz_ids.append(m.group(1))
+    return {
+        "vor": "\n".join(zeilen[:start]),
+        "tabelle": "\n".join(zeilen[start : ende + 1]),
+        "nach": "\n".join(zeilen[ende + 1 :]),
+        "satz_ids": satz_ids,
+    }
+
+
+def render_feinanalyse_tabelle(pass_a: dict[str, Any]) -> str:
+    """Baut die Tabelle '### Feinanalyse je Satz' aus einem Pass-A-JSON.
+    Identische Zeichenlogik wie in render_sequenz() (Vorlage 1.0), als
+    eigener Baustein, ohne den eingefrorenen Renderer zu veraendern."""
+    saetze = pass_a.get("saetze", [])
+    teile: list[str] = ["### Feinanalyse je Satz", ""]
+    teile.append(
+        "| Satz | Pragmatik | Syntaktik | Semantik | Variationsprobe | Erste Lesart |"
+    )
+    teile.append("| --- | --- | --- | --- | --- | --- |")
+    for pa in saetze:
+        teile.append(
+            "| {sid} | {prag} | {synt} | {sem} | {var} | {les} |".format(
+                sid=_zelle(pa.get("satz_id", "")),
+                prag=_zelle(_ebene_kurz(pa.get("pragmatik"), "kein Befund")),
+                synt=_zelle(_ebene_kurz(pa.get("syntaktik"), "kein Befund")),
+                sem=_zelle(_ebene_kurz(pa.get("semantik"), "kein Befund")),
+                var=_zelle(pa.get("variationsprobe", "")),
+                les=_zelle(pa.get("erste_vage_lesart", "")),
+            )
+        )
+    return "\n".join(teile)
+
+
+def render_redaktion_anhang(
+    aenderungen: list[dict[str, Any]],
+    pruefung: dict[str, Any],
+    det_vorher: int,
+) -> str:
+    """Abschnitt '### Redaktion (Pass R)' unter einer redigierten Sektion."""
+    det = pruefung.get("det", {})
+    det_nachher = det.get("anzahl", -1)
+    zeilen: list[str] = ["### Redaktion (Pass R)", ""]
+    zeilen.append(
+        f"**Deterministische Pruefung nach Redaktion:** {det_nachher} "
+        f"Befund(e) (vorher: {det_vorher})."
+    )
+    zeilen.append("")
+    zeilen.append(
+        "_Formale Redaktion der Pass-A-Deskriptionstabelle (Pass R, "
+        "Version R0.1). Alle weiteren Abschnitte unverändert; die "
+        "Interpretation (Tiefenanalyse, Lesarten, Sinnstruktur, Codes) "
+        "wurde nicht angetastet._"
+    )
+    zeilen.append("")
+    for a in aenderungen:
+        zeilen.append(
+            f"- **{a.get('typ', '')}** ({a.get('satz_id', '')}): "
+            f"{a.get('von', '')} -> {a.get('nach', '')}"
+        )
+    if not aenderungen:
+        zeilen.append("- Keine Aenderungen dokumentiert.")
+    if not pruefung.get("struktur_ok", False):
+        zeilen.append("")
+        for f in pruefung.get("struktur_fehler", []):
+            zeilen.append(f"- **STRUKTURFEHLER:** {f.get('detail', '')}")
+    return "\n".join(zeilen).rstrip() + "\n"
+
+
+def redigiere_sektion(
+    sektion_md: str,
+    pass_a_neu: dict[str, Any],
+    anhang_md: str,
+) -> str:
+    """Setzt eine redigierte Sektion zusammen: Kopf und alle Abschnitte
+    nach der Tabelle bleiben im Original, nur die Feinanalyse-Tabelle wird
+    durch die redigierte Fassung ersetzt und der Redaktions-Anhang angehaengt."""
+    teile = zerlege_sektion(sektion_md)
+    stuecke: list[str] = []
+    if teile["vor"].strip():
+        stuecke.append(teile["vor"].rstrip())
+    stuecke.append(render_feinanalyse_tabelle(pass_a_neu))
+    if teile["nach"].strip():
+        stuecke.append(teile["nach"].strip())
+    stuecke.append(anhang_md.strip())
+    return "\n\n".join(stuecke) + "\n"
+
+
+def render_redaktion_dokument(
+    int_id: str,
+    sequenzen_markdown: list[str],
+) -> str:
+    """Gesamtdokument der redigierten Fassung (Pass R)."""
+    teile = [f"# Redigierte Feinanalyse {int_id} (Kruse, Pass R)", ""]
+    teile.append(
+        "_Prompt Version 1.0 (eingefroren) fuer Pass A/B/C. Pass R "
+        "(Version R0.1): ausschliesslich formale Redaktion der "
+        "Pass-A-Deskriptionen mit anschliessender deterministischer "
+        "Pruefung. Interpretation unverändert._"
+    )
+    teile.append("")
+    for md in sequenzen_markdown:
+        teile.append(md)
+        teile.append("")
+    return "\n".join(teile)

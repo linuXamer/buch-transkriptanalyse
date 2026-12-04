@@ -36,6 +36,7 @@ TEMP_PASS_A = 0.1
 TEMP_PASS_B = 0.5
 TEMP_PASS_C = 0.2
 TEMP_FALLMEMO = 0.4
+TEMP_PASS_R = 0.1
 
 # Transiente API-Fehler (Rate-Limit, Ueberlastung, kurzzeitige 5xx/520 der
 # Chat-Completions-Endpunkte) werden mit exponentiellem Backoff wiederholt.
@@ -86,6 +87,8 @@ class KruseInput(BaseModel):
     seq_offset: int = 0
     nur_fallmemo: bool = False
     fallmemo_kerns: Optional[str] = None
+    nur_redaktion: bool = False
+    redaktion_sequenzen: Optional[str] = None
 
 
 def _ist_ueberarbeiten(pass_c: dict[str, Any]) -> bool:
@@ -249,6 +252,49 @@ async def fallmemo_activity(
     return text_utils.nachricht_inhalt(antwort.choices[0].message.content)
 
 
+@workflows.activity(
+    start_to_close_timeout=timedelta(minutes=10),
+    retry_policy_max_attempts=3,
+    retry_policy_backoff_coefficient=2.0,
+)
+async def pass_r_activity(
+    int_id: str,
+    seq: dict[str, Any],
+    sektion_md: str,
+    model: str,
+    client=Depends(get_mistral_client),
+) -> dict[str, Any]:
+    """Pass R (Version R0.1): rein formale Redaktion der Pass-A-
+    Deskriptionstabelle einer abgeschlossenen Sequenzanalyse. Die
+    eingefrorenen Prompts Version 1.0 (Pass A/B/C) werden nicht
+    angefasst; Pass R ist ein nachgeordneter Redaktionsschritt mit
+    eigenem Prompt (prompts.REDAKTION_PROMPT)."""
+    system = text_utils.fuelle(
+        prompts.SYSTEM_BASIS,
+        int_id=int_id,
+        seq_id=str(seq["seq_id"]),
+        satz_spanne=seq["satz_spanne"],
+    )
+    nutzer = text_utils.fuelle(
+        prompts.REDAKTION_PROMPT,
+        sequenz=seq["text"],
+        sektion_md=sektion_md,
+    )
+    antwort = await _complete_mit_retry(
+        client,
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": nutzer},
+            ],
+            "temperature": TEMP_PASS_R,
+            "response_format": {"type": "json_object"},
+        },
+    )
+    return text_utils.extract_json(antwort.choices[0].message.content)
+
+
 @workflows.workflow.define(name="kruse-feinanalyse")
 class KruseFeinanalyseWorkflow:
     @workflows.workflow.entrypoint
@@ -280,6 +326,98 @@ class KruseFeinanalyseWorkflow:
             raise ValueError("max_runden muss zwischen 0 und 4 liegen")
         if input.satz_offset < 0 or input.seq_offset < 0:
             raise ValueError("satz_offset und seq_offset muessen >= 0 sein")
+
+        # 0b. Redaktionsmodus (Pass R, Version R0.1): rein formale
+        # Nachredaktion der Pass-A-Deskriptionstabelle bereits abgeschlossener
+        # Sequenzanalysen. Kein neuer Analyselauf: Pass A/B/C werden nicht
+        # aufgerufen; die redigierte Tabelle wird deterministisch geprueft
+        # (FLOSKEL/ZITAT/KONTAMINATION auf null, Struktur gewahrt) und die
+        # interpretationstragenden Abschnitte bleiben unveraendert.
+        if input.nur_redaktion:
+            if not input.redaktion_sequenzen:
+                raise ValueError(
+                    "nur_redaktion benoetigt redaktion_sequenzen "
+                    "(JSON-String: [{seq_id, sektion_md}])"
+                )
+            eintraege = json.loads(input.redaktion_sequenzen)
+            daten = preprocess.baue(
+                input.transkript,
+                max_saetze=input.max_saetze_pro_sequenz,
+                grenzen=input.sequenzgrenzen,
+                satz_offset=input.satz_offset,
+                seq_offset=input.seq_offset,
+            )
+            seq_map = {q["seq_id"]: q for q in daten["sequenzen"]}
+
+            async def redigiere(eintrag: dict[str, Any]) -> dict[str, Any]:
+                seq_id = int(eintrag["seq_id"])
+                sektion_md = str(eintrag["sektion_md"])
+                if seq_id not in seq_map:
+                    raise ValueError(
+                        f"Sequenz {seq_id} nicht im Transkript-Ausschnitt"
+                    )
+                seq = seq_map[seq_id]
+                teile = render.zerlege_sektion(sektion_md)
+                det_vorher = deterministic.lese_det_anzahl(sektion_md)
+                ergebnis = await pass_r_activity(
+                    int_id=input.int_id,
+                    seq=seq,
+                    sektion_md=sektion_md,
+                    model=input.model_pass_b,
+                )
+                pass_a_neu = {"saetze": ergebnis.get("saetze", [])}
+                pruefung = deterministic.pruefe_redaktion(
+                    pass_a_neu, seq["text"], teile["satz_ids"]
+                )
+                anhang = render.render_redaktion_anhang(
+                    ergebnis.get("aenderungen", []) or [],
+                    pruefung,
+                    det_vorher,
+                )
+                sektion_neu = render.redigiere_sektion(
+                    sektion_md, pass_a_neu, anhang
+                )
+                return {
+                    "seq_id": seq_id,
+                    "satz_spanne": seq["satz_spanne"],
+                    "det_vorher": det_vorher,
+                    "det_nachher": pruefung["det"]["anzahl"],
+                    "struktur_ok": pruefung["struktur_ok"],
+                    "ok": pruefung["ok"],
+                    "aenderungen": ergebnis.get("aenderungen", []) or [],
+                    "sektion_md": sektion_neu,
+                }
+
+            redigierte = list(
+                await asyncio.gather(*(redigiere(e) for e in eintraege))
+            )
+            markdown = render.render_redaktion_dokument(
+                input.int_id, [e["sektion_md"] for e in redigierte]
+            )
+            zusammenfassung = [
+                {
+                    k: e[k]
+                    for k in (
+                        "seq_id",
+                        "satz_spanne",
+                        "det_vorher",
+                        "det_nachher",
+                        "struktur_ok",
+                        "ok",
+                        "aenderungen",
+                    )
+                }
+                for e in redigierte
+            ]
+            return {
+                "int_id": input.int_id,
+                "anzahl_sequenzen": len(redigierte),
+                "gesamturteile": [],
+                "markdown": markdown,
+                "sequenzen_json": [],
+                "redaktion_json": zusammenfassung,
+            }
+
         daten = preprocess.baue(
             input.transkript,
             max_saetze=input.max_saetze_pro_sequenz,
