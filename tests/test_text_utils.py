@@ -5,7 +5,28 @@ import unittest
 
 sys.path.insert(0, "apps/worker/src")
 
-from worker.text_utils import extract_json, fuelle  # noqa: E402
+from worker.text_utils import extract_json, fuelle, nachricht_inhalt  # noqa: E402
+
+
+class TestNachrichtInhalt(unittest.TestCase):
+    def test_string_durchgereicht(self):
+        self.assertEqual(nachricht_inhalt("abc"), "abc")
+
+    def test_content_block_liste(self):
+        self.assertEqual(
+            nachricht_inhalt([{"type": "text", "text": "a"}, {"text": "b"}]),
+            "ab",
+        )
+
+    def test_string_liste(self):
+        self.assertEqual(nachricht_inhalt(["a", "b"]), "ab")
+
+    def test_none(self):
+        self.assertEqual(nachricht_inhalt(None), "")
+
+    def test_extract_json_mit_liste(self):
+        text = [{"text": '{"a": '}, {"text": "1}"}]
+        self.assertEqual(extract_json(text), {"a": 1})
 
 
 class TestExtractJson(unittest.TestCase):

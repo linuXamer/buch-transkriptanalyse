@@ -7,11 +7,30 @@ import json
 from typing import Any
 
 
-def extract_json(text: str) -> dict[str, Any]:
+def nachricht_inhalt(content: Any) -> str:
+    """Normalisiert den Inhalt einer Mistral-Chat-Antwort: content kann ein
+    String oder eine Liste von Content-Bloecken sein."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        teile: list[str] = []
+        for teil in content:
+            if isinstance(teil, str):
+                teile.append(teil)
+            elif isinstance(teil, dict):
+                text = teil.get("text")
+                if not isinstance(text, str):
+                    text = teil.get("content")
+                teile.append(text if isinstance(text, str) else "")
+        return "".join(teile)
+    return "" if content is None else str(content)
+
+
+def extract_json(text: Any) -> dict[str, Any]:
     """Extrahiert das erste JSON-Objekt (oder die erste Liste) aus einer
     LLM-Antwort. Strips Code-Fences, nimmt ersten { bzw. [ bis letzten
     } bzw. ]."""
-    sauber = text.strip()
+    sauber = nachricht_inhalt(text).strip()
     if sauber.startswith("```"):
         zeilen = sauber.split("\n")
         zeilen = [z for z in zeilen if not z.strip().startswith("```")]

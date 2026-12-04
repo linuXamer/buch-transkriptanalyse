@@ -185,7 +185,7 @@ async def fallmemo_activity(
         messages=[{"role": "user", "content": nutzer}],
         temperature=TEMP_FALLMEMO,
     )
-    return antwort.choices[0].message.content
+    return text_utils.nachricht_inhalt(antwort.choices[0].message.content)
 
 
 @workflows.workflow.define(name="kruse-feinanalyse")
